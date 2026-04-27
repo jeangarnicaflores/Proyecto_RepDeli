@@ -1,5 +1,6 @@
 import prisma from "../../connections/prisma.js";
 import HttpError from "../../utils/http-error.js";
+<<<<<<< HEAD
 import {
   generateSessionToken,
   generateVerificationToken,
@@ -12,23 +13,34 @@ const TOKEN_TTL_MINUTES = Number(process.env.EMAIL_TOKEN_TTL_MINUTES || 30);
 const LOGIN_MAX_FAILED_ATTEMPTS = Number(process.env.LOGIN_MAX_FAILED_ATTEMPTS || 5);
 const LOGIN_LOCK_MINUTES = Number(process.env.LOGIN_LOCK_MINUTES || 5);
 const SESSION_TTL_HOURS = Number(process.env.SESSION_TTL_HOURS || 24);
+=======
+import { generateVerificationToken, hashPassword } from "../../utils/security.js";
+
+const TOKEN_TTL_MINUTES = Number(process.env.EMAIL_TOKEN_TTL_MINUTES || 30);
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
 
 const asPublicUser = (user) => ({
   id: user.id,
   name: user.name,
   email: user.email,
   phone: user.phone,
+<<<<<<< HEAD
   role: user.role,
   accountStatus: user.accountStatus,
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   emailVerifiedAt: user.emailVerifiedAt,
   createdAt: user.createdAt,
 });
 
+<<<<<<< HEAD
 const invalidCredentialsError = () => new HttpError(401, "Datos incorrectos.", "INVALID_CREDENTIALS");
 
 const buildRetryAfterSeconds = (lockedUntil) =>
   Math.max(Math.ceil((lockedUntil.getTime() - Date.now()) / 1000), 1);
 
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
 const createVerificationToken = async (tx, userId) => {
   const token = generateVerificationToken();
   const expiresAt = new Date(Date.now() + TOKEN_TTL_MINUTES * 60 * 1000);
@@ -44,6 +56,7 @@ const createVerificationToken = async (tx, userId) => {
   return record;
 };
 
+<<<<<<< HEAD
 const createSession = async ({ userId, userAgent, ipAddress }) => {
   const rawToken = generateSessionToken();
   const tokenHash = hashToken(rawToken);
@@ -133,6 +146,8 @@ const assertUserCanLogin = (user) => {
   }
 };
 
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
 export const checkAccountAvailability = async ({ email, phone }) => {
   const where = {
     OR: [email ? { email } : null, phone ? { phone } : null].filter(Boolean),
@@ -159,14 +174,21 @@ export const checkAccountAvailability = async ({ email, phone }) => {
   return {
     exists: true,
     providers,
+<<<<<<< HEAD
     accountStatus: user.accountStatus,
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
     message:
       "Ya existe una cuenta con ese correo o telefono. Puedes iniciar sesion o recuperar contrasena.",
     suggestions: ["iniciar_sesion", "recuperar_contrasena"],
   };
 };
 
+<<<<<<< HEAD
 export const registerWithEmail = async ({ name, email, phone, role, password, termsVersion }) => {
+=======
+export const registerWithEmail = async ({ name, email, phone, password, termsVersion }) => {
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   const where = {
     OR: [email ? { email } : null, phone ? { phone } : null].filter(Boolean),
   };
@@ -191,8 +213,11 @@ export const registerWithEmail = async ({ name, email, phone, role, password, te
         name,
         email,
         phone,
+<<<<<<< HEAD
         role,
         accountStatus: "PENDING_VERIFICATION",
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
         passwordHash,
       },
     });
@@ -260,7 +285,10 @@ export const verifyEmail = async ({ token }) => {
       where: { id: record.userId },
       data: {
         emailVerifiedAt: new Date(),
+<<<<<<< HEAD
         accountStatus: "ACTIVE",
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
       },
     });
   });
@@ -329,7 +357,10 @@ export const registerWithOAuth = async ({
   email,
   phone,
   name,
+<<<<<<< HEAD
   role,
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   termsVersion,
 }) => {
   if (cancelled) {
@@ -380,8 +411,11 @@ export const registerWithOAuth = async ({
         name,
         email,
         phone,
+<<<<<<< HEAD
         role,
         accountStatus: "ACTIVE",
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
         emailVerifiedAt: email ? new Date() : null,
       },
     });
@@ -411,6 +445,7 @@ export const registerWithOAuth = async ({
     user: asPublicUser(created),
   };
 };
+<<<<<<< HEAD
 
 export const loginWithEmail = async ({ email, password, userAgent, ipAddress }) => {
   const user = await prisma.user.findFirst({
@@ -502,3 +537,5 @@ export const logoutSession = async ({ token }) => {
     message: "Sesion cerrada correctamente.",
   };
 };
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b

@@ -38,6 +38,7 @@ const normalizeEmail = (email) => {
   return value;
 };
 
+<<<<<<< HEAD
 const normalizeRole = (role) => {
   const value = asOptionalString(role)?.toUpperCase() || null;
   if (!value) return "CLIENTE";
@@ -49,6 +50,8 @@ const normalizeRole = (role) => {
   return value;
 };
 
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
 export const validateCheckAccountPayload = (body) => {
   const email = normalizeEmail(body?.email);
   const phone = normalizePhone(body?.phone);
@@ -70,7 +73,10 @@ export const validateEmailRegistrationPayload = (body) => {
   const name = asOptionalString(body?.name);
   const password = asOptionalString(body?.password);
   const confirmPassword = asOptionalString(body?.confirmPassword);
+<<<<<<< HEAD
   const role = normalizeRole(body?.role);
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   const termsVersion = asOptionalString(body?.termsVersion) || "v1";
 
   ensureAcceptedTerms(body?.acceptTerms);
@@ -99,7 +105,10 @@ export const validateEmailRegistrationPayload = (body) => {
     name,
     email,
     phone,
+<<<<<<< HEAD
     role,
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
     password,
     termsVersion,
   };
@@ -133,7 +142,10 @@ export const validateOAuthRegistrationPayload = (body) => {
   const email = normalizeEmail(body?.email);
   const phone = normalizePhone(body?.phone);
   const name = asOptionalString(body?.name);
+<<<<<<< HEAD
   const role = normalizeRole(body?.role);
+=======
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   const termsVersion = asOptionalString(body?.termsVersion) || "v1";
 
   ensureAcceptedTerms(body?.acceptTerms);
@@ -161,6 +173,7 @@ export const validateOAuthRegistrationPayload = (body) => {
     email,
     phone,
     name,
+<<<<<<< HEAD
     role,
     termsVersion,
   };
@@ -185,3 +198,8 @@ export const validateLogoutPayload = (body) => {
   const token = asOptionalString(body?.token);
   return { token };
 };
+=======
+    termsVersion,
+  };
+};
+>>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
