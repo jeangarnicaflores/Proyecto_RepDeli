@@ -1,10 +1,7 @@
 import {
   checkAccountAvailability,
-<<<<<<< HEAD
   loginWithEmail,
   logoutSession,
-=======
->>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   registerWithEmail,
   registerWithOAuth,
   resendVerificationEmail,
@@ -13,13 +10,9 @@ import {
 import {
   validateCheckAccountPayload,
   validateEmailRegistrationPayload,
-<<<<<<< HEAD
   validateLoginPayload,
   validateOAuthRegistrationPayload,
   validateLogoutPayload,
-=======
-  validateOAuthRegistrationPayload,
->>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   validateResendVerificationPayload,
   validateVerifyEmailPayload,
 } from "./auth.validators.js";
@@ -74,7 +67,6 @@ export const registerWithOAuthController = async (req, res, next) => {
     next(error);
   }
 };
-<<<<<<< HEAD
 
 const getTokenFromAuthorization = (authorizationHeader) => {
   if (!authorizationHeader || typeof authorizationHeader !== "string") return null;
@@ -111,5 +103,3 @@ export const logoutController = async (req, res, next) => {
     next(error);
   }
 };
-=======
->>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b

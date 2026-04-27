@@ -12,25 +12,17 @@ model User {
   name                    String?
   email                   String?                  @unique
   phone                   String?                  @unique
-<<<<<<< HEAD
   role                    String                   @default("CLIENTE")
   accountStatus           String                   @default("PENDING_VERIFICATION")
   passwordHash            String?
   emailVerifiedAt         DateTime?
   failedLoginAttempts     Int                      @default(0)
   lockedUntil             DateTime?
-=======
-  passwordHash            String?
-  emailVerifiedAt         DateTime?
->>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   authAccounts            AuthAccount[]
   emailVerificationTokens EmailVerificationToken[]
-<<<<<<< HEAD
   sessions                Session[]
-=======
->>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
   termsAcceptances        TermsAcceptance[]
 }
 
@@ -63,7 +55,6 @@ model TermsAcceptance {
   source     String?
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
-<<<<<<< HEAD
 
 model Session {
   id         String   @id @default(cuid())
@@ -77,5 +68,3 @@ model Session {
   updatedAt  DateTime @updatedAt
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
-=======
->>>>>>> a60ee05ca1aaa5d318799d3ee575ea8018d0635b
