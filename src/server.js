@@ -14,7 +14,7 @@ export default class Server {
     this.routes();
   }
   listen() {
-    const port = Number(process.env.PORT) || 3000;
+    const port = Number(process.env.PORT) || 3001;
 
     this.server.listen(port, async () => {
       await prisma.$connect();
