@@ -7,6 +7,9 @@ import {
   registerWithOAuthController,
   resendVerificationController,
   verifyEmailController,
+  changePasswordController,
+  updateProfileController,
+  updatePreferencesController,
 } from "./auth.controller.js";
 
 const router = Router();
@@ -18,5 +21,8 @@ router.post("/register/resend-verification", resendVerificationController);
 router.post("/register/oauth", registerWithOAuthController);
 router.post("/login", loginController);
 router.post("/logout", logoutController);
+router.patch("/change-password", changePasswordController);
+router.patch("/profile", updateProfileController);
+router.patch("/preferences", updatePreferencesController);
 
 export default router;

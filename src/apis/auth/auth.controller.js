@@ -6,6 +6,9 @@ import {
   registerWithOAuth,
   resendVerificationEmail,
   verifyEmail,
+  changePassword,
+  updateProfile,
+  updatePreferences,
 } from "./auth.service.js";
 import {
   validateCheckAccountPayload,
@@ -15,6 +18,9 @@ import {
   validateLogoutPayload,
   validateResendVerificationPayload,
   validateVerifyEmailPayload,
+  validateChangePasswordPayload,
+  validateUpdateProfilePayload,
+  validateUpdatePreferencesPayload,
 } from "./auth.validators.js";
 
 export const checkAccountController = async (req, res, next) => {
@@ -69,7 +75,8 @@ export const registerWithOAuthController = async (req, res, next) => {
 };
 
 const getTokenFromAuthorization = (authorizationHeader) => {
-  if (!authorizationHeader || typeof authorizationHeader !== "string") return null;
+  if (!authorizationHeader || typeof authorizationHeader !== "string")
+    return null;
   if (!authorizationHeader.startsWith("Bearer ")) return null;
   const token = authorizationHeader.replace("Bearer ", "").trim();
   return token || null;
@@ -98,6 +105,36 @@ export const logoutController = async (req, res, next) => {
       token: payload.token || authToken,
     });
 
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const changePasswordController = async (req, res, next) => {
+  try {
+    const payload = validateChangePasswordPayload(req.body);
+    const result = await changePassword(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateProfileController = async (req, res, next) => {
+  try {
+    const payload = validateUpdateProfilePayload(req.body);
+    const result = await updateProfile(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updatePreferencesController = async (req, res, next) => {
+  try {
+    const payload = validateUpdatePreferencesPayload(req.body);
+    const result = await updatePreferences(payload);
     res.json({ ok: true, data: result });
   } catch (error) {
     next(error);

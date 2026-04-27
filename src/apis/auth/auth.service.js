@@ -9,7 +9,9 @@ import {
 } from "../../utils/security.js";
 
 const TOKEN_TTL_MINUTES = Number(process.env.EMAIL_TOKEN_TTL_MINUTES || 30);
-const LOGIN_MAX_FAILED_ATTEMPTS = Number(process.env.LOGIN_MAX_FAILED_ATTEMPTS || 5);
+const LOGIN_MAX_FAILED_ATTEMPTS = Number(
+  process.env.LOGIN_MAX_FAILED_ATTEMPTS || 5,
+);
 const LOGIN_LOCK_MINUTES = Number(process.env.LOGIN_LOCK_MINUTES || 5);
 const SESSION_TTL_HOURS = Number(process.env.SESSION_TTL_HOURS || 24);
 
@@ -21,10 +23,17 @@ const asPublicUser = (user) => ({
   role: user.role,
   accountStatus: user.accountStatus,
   emailVerifiedAt: user.emailVerifiedAt,
+  alias: user.alias,
+  photoUrl: user.photoUrl,
+  language: user.language,
+  theme: user.theme,
+  explicitContent: user.explicitContent,
+  showRecentActivity: user.showRecentActivity,
   createdAt: user.createdAt,
 });
 
-const invalidCredentialsError = () => new HttpError(401, "Datos incorrectos.", "INVALID_CREDENTIALS");
+const invalidCredentialsError = () =>
+  new HttpError(401, "Datos incorrectos.", "INVALID_CREDENTIALS");
 
 const buildRetryAfterSeconds = (lockedUntil) =>
   Math.max(Math.ceil((lockedUntil.getTime() - Date.now()) / 1000), 1);
@@ -85,7 +94,7 @@ const registerFailedLoginAttempt = async (user) => {
       429,
       `Demasiados intentos. Espera ${retryAfterSeconds} segundos para volver a intentar.`,
       "TOO_MANY_ATTEMPTS",
-      { retryAfterSeconds }
+      { retryAfterSeconds },
     );
   }
 
@@ -107,7 +116,7 @@ const assertUserCanLogin = (user) => {
       "ACCOUNT_SUSPENDED",
       {
         steps: ["contactar_soporte", "esperar_reactivacion"],
-      }
+      },
     );
   }
 
@@ -118,7 +127,7 @@ const assertUserCanLogin = (user) => {
       "ACCOUNT_UNCONFIRMED",
       {
         steps: ["verificar_correo", "reenviar_confirmacion"],
-      }
+      },
     );
   }
 
@@ -128,7 +137,7 @@ const assertUserCanLogin = (user) => {
       429,
       `Demasiados intentos. Espera ${retryAfterSeconds} segundos para volver a intentar.`,
       "TOO_MANY_ATTEMPTS",
-      { retryAfterSeconds }
+      { retryAfterSeconds },
     );
   }
 };
@@ -154,7 +163,9 @@ export const checkAccountAvailability = async ({ email, phone }) => {
     };
   }
 
-  const providers = [...new Set(user.authAccounts.map((item) => item.provider))];
+  const providers = [
+    ...new Set(user.authAccounts.map((item) => item.provider)),
+  ];
 
   return {
     exists: true,
@@ -166,7 +177,14 @@ export const checkAccountAvailability = async ({ email, phone }) => {
   };
 };
 
-export const registerWithEmail = async ({ name, email, phone, role, password, termsVersion }) => {
+export const registerWithEmail = async ({
+  name,
+  email,
+  phone,
+  role,
+  password,
+  termsVersion,
+}) => {
   const where = {
     OR: [email ? { email } : null, phone ? { phone } : null].filter(Boolean),
   };
@@ -179,7 +197,7 @@ export const registerWithEmail = async ({ name, email, phone, role, password, te
       "ACCOUNT_EXISTS",
       {
         suggestions: ["iniciar_sesion", "recuperar_contrasena"],
-      }
+      },
     );
   }
 
@@ -239,15 +257,27 @@ export const verifyEmail = async ({ token }) => {
   });
 
   if (!record) {
-    throw new HttpError(404, "El token no existe o no es valido.", "TOKEN_INVALID");
+    throw new HttpError(
+      404,
+      "El token no existe o no es valido.",
+      "TOKEN_INVALID",
+    );
   }
 
   if (record.usedAt) {
-    throw new HttpError(409, "Este token ya fue utilizado.", "TOKEN_ALREADY_USED");
+    throw new HttpError(
+      409,
+      "Este token ya fue utilizado.",
+      "TOKEN_ALREADY_USED",
+    );
   }
 
   if (record.expiresAt.getTime() < Date.now()) {
-    throw new HttpError(410, "El token expiro. Solicita uno nuevo.", "TOKEN_EXPIRED");
+    throw new HttpError(
+      410,
+      "El token expiro. Solicita uno nuevo.",
+      "TOKEN_EXPIRED",
+    );
   }
 
   await prisma.$transaction(async (tx) => {
@@ -286,7 +316,11 @@ export const resendVerificationEmail = async ({ email }) => {
   });
 
   if (!user || !user.authAccounts.length) {
-    throw new HttpError(404, "No existe una cuenta por correo para verificar.", "ACCOUNT_NOT_FOUND");
+    throw new HttpError(
+      404,
+      "No existe una cuenta por correo para verificar.",
+      "ACCOUNT_NOT_FOUND",
+    );
   }
 
   if (user.emailVerifiedAt) {
@@ -335,7 +369,8 @@ export const registerWithOAuth = async ({
   if (cancelled) {
     return {
       status: "cancelled",
-      message: "Registro con proveedor cancelado. Puedes continuar con otro metodo.",
+      message:
+        "Registro con proveedor cancelado. Puedes continuar con otro metodo.",
     };
   }
 
@@ -370,7 +405,7 @@ export const registerWithOAuth = async ({
       "ACCOUNT_EXISTS",
       {
         suggestions: ["iniciar_sesion", "recuperar_contrasena"],
-      }
+      },
     );
   }
 
@@ -412,7 +447,12 @@ export const registerWithOAuth = async ({
   };
 };
 
-export const loginWithEmail = async ({ email, password, userAgent, ipAddress }) => {
+export const loginWithEmail = async ({
+  email,
+  password,
+  userAgent,
+  ipAddress,
+}) => {
   const user = await prisma.user.findFirst({
     where: { email },
     include: {
@@ -436,7 +476,9 @@ export const loginWithEmail = async ({ email, password, userAgent, ipAddress }) 
 
   assertUserCanLogin(user);
 
-  const hasEmailProvider = user.authAccounts.some((item) => item.provider === "EMAIL");
+  const hasEmailProvider = user.authAccounts.some(
+    (item) => item.provider === "EMAIL",
+  );
   if (!hasEmailProvider || !user.passwordHash) {
     throw invalidCredentialsError();
   }
@@ -500,5 +542,113 @@ export const logoutSession = async ({ token }) => {
   return {
     loggedOut: true,
     message: "Sesion cerrada correctamente.",
+  };
+};
+export const changePassword = async ({
+  email,
+  currentPassword,
+  newPassword,
+}) => {
+  const user = await prisma.user.findUnique({
+    where: { email },
+  });
+
+  if (!user) {
+    throw new HttpError(404, "Usuario no encontrado.", "USER_NOT_FOUND");
+  }
+
+  const passwordOk = verifyPassword(currentPassword, user.passwordHash);
+
+  if (!passwordOk) {
+    throw new HttpError(
+      400,
+      "La contrasena actual no es correcta.",
+      "INVALID_CURRENT_PASSWORD",
+    );
+  }
+
+  const newPasswordHash = hashPassword(newPassword);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash: newPasswordHash,
+    },
+  });
+
+  return {
+    message: "Contrasena actualizada correctamente.",
+  };
+};
+
+export const updateProfile = async ({
+  userId,
+  name,
+  alias,
+  photoUrl,
+  email,
+}) => {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+  });
+
+  if (!user) {
+    throw new HttpError(404, "Usuario no encontrado.", "USER_NOT_FOUND");
+  }
+
+  if (alias) {
+    const aliasExists = await prisma.user.findFirst({
+      where: {
+        alias,
+        NOT: {
+          id: userId,
+        },
+      },
+    });
+
+    if (aliasExists) {
+      throw new HttpError(
+        409,
+        "El alias ya esta en uso.",
+        "ALIAS_ALREADY_EXISTS",
+      );
+    }
+  }
+
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      name,
+      alias,
+      photoUrl,
+      pendingEmail: email && email !== user.email ? email : null,
+    },
+  });
+  return {
+    message: "Perfil actualizado correctamente.",
+    user: asPublicUser(updatedUser),
+  };
+};
+
+export const updatePreferences = async ({
+  userId,
+  language,
+  theme,
+  explicitContent,
+  showRecentActivity,
+}) => {
+  const updatedUser = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      language,
+      theme,
+      explicitContent,
+      showRecentActivity,
+    },
+  });
+
+  return {
+    message: "Preferencias actualizadas correctamente.",
+    user: asPublicUser(updatedUser),
   };
 };

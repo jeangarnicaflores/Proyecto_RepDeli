@@ -1,11 +1,8 @@
+import * as ImagePicker from "expo-image-picker";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
-  Animated,
-  Easing,
-  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -13,6 +10,11 @@ import {
   Text,
   TextInput,
   View,
+  Image,
+  Platform,
+  Animated,
+  Easing,
+  ActivityIndicator,
 } from "react-native";
 import Constants from "expo-constants";
 
@@ -25,14 +27,14 @@ const resolveApiBaseUrl = () => {
   const inferredHost = hostUri ? hostUri.split(":")[0] : null;
 
   if (inferredHost) {
-    return `http://${inferredHost}:3001/api/v1`;
+    return `http://${inferredHost}:3000/api/v1`;
   }
 
   if (Platform.OS === "android") {
-    return "http://10.0.2.2:3001/api/v1";
+    return "http://10.0.2.2:3000/api/v1";
   }
 
-  return "http://localhost:3001/api/v1";
+  return "http://localhost:3000/api/v1";
 };
 
 const API_BASE_URL = resolveApiBaseUrl();
@@ -48,6 +50,7 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
   });
 
   let payload = null;
+
   try {
     payload = await response.json();
   } catch (_error) {
@@ -86,49 +89,51 @@ const TextField = ({
   </View>
 );
 
+const OptionButton = ({ label, active, onPress }) => (
+  <Pressable
+    style={[styles.optionButton, active && styles.optionButtonActive]}
+    onPress={onPress}
+  >
+    <Text
+      style={[styles.optionButtonText, active && styles.optionButtonTextActive]}
+    >
+      {label}
+    </Text>
+  </Pressable>
+);
+
 const UserSelector = ({ value, onSelect }) => {
   const [open, setOpen] = useState(false);
 
   return (
     <View style={styles.field}>
       <Text style={styles.label}>Usuario</Text>
-      <Pressable style={styles.selector} onPress={() => setOpen((prev) => !prev)}>
+      <Pressable
+        style={styles.selector}
+        onPress={() => setOpen((prev) => !prev)}
+      >
         <Text style={styles.selectorText}>{value}</Text>
         <Text style={styles.selectorHint}>Tocar para elegir</Text>
       </Pressable>
 
       {open ? (
         <View style={styles.optionRow}>
-          <Pressable
-            style={[styles.optionButton, value === "CLIENTE" && styles.optionButtonActive]}
+          <OptionButton
+            label="CLIENTE"
+            active={value === "CLIENTE"}
             onPress={() => {
               onSelect("CLIENTE");
               setOpen(false);
             }}
-          >
-            <Text
-              style={[styles.optionButtonText, value === "CLIENTE" && styles.optionButtonTextActive]}
-            >
-              CLIENTE
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={[styles.optionButton, value === "REPARTIDOR" && styles.optionButtonActive]}
+          />
+          <OptionButton
+            label="REPARTIDOR"
+            active={value === "REPARTIDOR"}
             onPress={() => {
               onSelect("REPARTIDOR");
               setOpen(false);
             }}
-          >
-            <Text
-              style={[
-                styles.optionButtonText,
-                value === "REPARTIDOR" && styles.optionButtonTextActive,
-              ]}
-            >
-              REPARTIDOR
-            </Text>
-          </Pressable>
+          />
         </View>
       ) : null}
     </View>
@@ -138,8 +143,6 @@ const UserSelector = ({ value, onSelect }) => {
 const HomeScreen = ({ onGoLogin, onGoRegister }) => {
   const fadeIn = useRef(new Animated.Value(0)).current;
   const slideUp = useRef(new Animated.Value(28)).current;
-  const floatAnim = useRef(new Animated.Value(0)).current;
-  const pulseAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.parallel([
@@ -156,56 +159,7 @@ const HomeScreen = ({ onGoLogin, onGoRegister }) => {
         useNativeDriver: true,
       }),
     ]).start();
-
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(floatAnim, {
-          toValue: 1,
-          duration: 1700,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-        Animated.timing(floatAnim, {
-          toValue: 0,
-          duration: 1700,
-          easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1200,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 0,
-          duration: 1200,
-          easing: Easing.inOut(Easing.quad),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-  }, [fadeIn, floatAnim, pulseAnim, slideUp]);
-
-  const translateY = floatAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -12],
-  });
-
-  const pulseScale = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.08],
-  });
-
-  const pulseOpacity = pulseAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.2, 0.45],
-  });
+  }, [fadeIn, slideUp]);
 
   return (
     <Animated.View
@@ -219,29 +173,12 @@ const HomeScreen = ({ onGoLogin, onGoRegister }) => {
     >
       <Text style={styles.brand}>RepDeli</Text>
       <Text style={styles.title}>Bienvenido a RepDeli</Text>
-      <Text style={styles.subtitle}>Tu delivery rapido y confiable, en un solo lugar.</Text>
+      <Text style={styles.subtitle}>
+        Tu delivery rapido y confiable, en un solo lugar.
+      </Text>
 
-      <View style={styles.heroWrap}>
-        <Animated.View
-          style={[
-            styles.pulseRing,
-            {
-              opacity: pulseOpacity,
-              transform: [{ scale: pulseScale }],
-            },
-          ]}
-        />
-        <Animated.View
-          style={[
-            styles.heroCard,
-            {
-              transform: [{ translateY }],
-            },
-          ]}
-        >
-          <Text style={styles.heroIcon}>{"\uD83D\uDE9A"}</Text>
-          <Text style={styles.heroText}>Entrega en movimiento</Text>
-        </Animated.View>
+      <View style={styles.heroCard}>
+        <Text style={styles.heroText}>Entrega en movimiento</Text>
       </View>
 
       <Pressable style={styles.primaryButton} onPress={onGoLogin}>
@@ -265,14 +202,18 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
   const [saving, setSaving] = useState(false);
 
   const canSubmit = useMemo(
-    () => Boolean(email.trim() && password.trim() && confirmPassword.trim() && !saving),
-    [confirmPassword, email, password, saving]
+    () =>
+      Boolean(
+        email.trim() && password.trim() && confirmPassword.trim() && !saving,
+      ),
+    [confirmPassword, email, password, saving],
   );
 
   const onSubmit = async () => {
     if (!canSubmit) return;
 
     setSaving(true);
+
     try {
       const data = await callApi({
         endpoint: "/auth/register/email",
@@ -289,6 +230,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
       });
 
       const devToken = data?.debug?.verificationToken;
+
       if (devToken) {
         await callApi({
           endpoint: "/auth/register/verify-email",
@@ -296,7 +238,10 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         });
       }
 
-      Alert.alert("Registro completo", "Cuenta creada correctamente. Ya puedes iniciar sesion.");
+      Alert.alert(
+        "Registro completo",
+        "Cuenta creada correctamente. Ya puedes iniciar sesion.",
+      );
       onRegistered(email);
     } catch (error) {
       Alert.alert("Error en registro", error.message);
@@ -308,9 +253,16 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
   return (
     <ScrollView contentContainerStyle={styles.formContainer}>
       <Text style={styles.formTitle}>Crear cuenta</Text>
-      <Text style={styles.formSubtitle}>Completa tus datos para registrarte en RepDeli.</Text>
+      <Text style={styles.formSubtitle}>
+        Completa tus datos para registrarte en RepDeli.
+      </Text>
 
-      <TextField label="Nombre" value={name} onChangeText={setName} placeholder="Tu nombre" />
+      <TextField
+        label="Nombre"
+        value={name}
+        onChangeText={setName}
+        placeholder="Tu nombre"
+      />
       <TextField
         label="Correo"
         value={email}
@@ -319,7 +271,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         keyboardType="email-address"
       />
       <TextField
-        label="Telefono (opcional)"
+        label="Telefono"
         value={phone}
         onChangeText={setPhone}
         placeholder="+569..."
@@ -346,7 +298,11 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         disabled={!canSubmit}
         style={[styles.primaryButton, !canSubmit && styles.buttonDisabled]}
       >
-        {saving ? <ActivityIndicator color="#0b1f29" /> : <Text style={styles.primaryButtonText}>Registrar</Text>}
+        {saving ? (
+          <ActivityIndicator color="#0b1f29" />
+        ) : (
+          <Text style={styles.primaryButtonText}>Registrar</Text>
+        )}
       </Pressable>
 
       <Pressable onPress={onBack} style={styles.linkButton}>
@@ -363,13 +319,14 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
 
   const canSubmit = useMemo(
     () => Boolean(email.trim() && password.trim() && !loading),
-    [email, loading, password]
+    [email, loading, password],
   );
 
   const onSubmit = async () => {
     if (!canSubmit) return;
 
     setLoading(true);
+
     try {
       const data = await callApi({
         endpoint: "/auth/login",
@@ -426,12 +383,25 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
   );
 };
 
-const DashboardScreen = ({ session, onLogout }) => (
-  <View style={styles.formContainer}>
+const DashboardScreen = ({
+  session,
+  onLogout,
+  onGoChangePassword,
+  onGoProfile,
+  onGoPreferences,
+}) => (
+  <ScrollView contentContainerStyle={styles.formContainer}>
     <Text style={styles.formTitle}>Sesion activa</Text>
     <Text style={styles.formSubtitle}>Conectado correctamente con la API.</Text>
 
     <View style={styles.userCard}>
+      {session?.user?.photoUrl ? (
+        <Image
+          source={{ uri: session.user.photoUrl }}
+          style={styles.profileImage}
+        />
+      ) : null}
+
       <Text style={styles.userLabel}>Nombre</Text>
       <Text style={styles.userValue}>{session?.user?.name || "-"}</Text>
 
@@ -440,13 +410,394 @@ const DashboardScreen = ({ session, onLogout }) => (
 
       <Text style={styles.userLabel}>Usuario</Text>
       <Text style={styles.userValue}>{session?.user?.role || "-"}</Text>
+
+      <Text style={styles.userLabel}>Alias</Text>
+      <Text style={styles.userValue}>{session?.user?.alias || "-"}</Text>
+
+      <Text style={styles.userLabel}>Idioma</Text>
+      <Text style={styles.userValue}>{session?.user?.language || "-"}</Text>
+
+      <Text style={styles.userLabel}>Tema</Text>
+      <Text style={styles.userValue}>{session?.user?.theme || "-"}</Text>
     </View>
 
-    <Pressable style={styles.primaryButton} onPress={onLogout}>
-      <Text style={styles.primaryButtonText}>Cerrar sesion</Text>
+    <Pressable style={styles.primaryButton} onPress={onGoChangePassword}>
+      <Text style={styles.primaryButtonText}>Cambiar contrasena</Text>
     </Pressable>
-  </View>
+
+    <Pressable style={styles.primaryButton} onPress={onGoProfile}>
+      <Text style={styles.primaryButtonText}>Configurar perfil</Text>
+    </Pressable>
+
+    <Pressable style={styles.primaryButton} onPress={onGoPreferences}>
+      <Text style={styles.primaryButtonText}>Preferencias</Text>
+    </Pressable>
+
+    <Pressable style={styles.secondaryButton} onPress={onLogout}>
+      <Text style={styles.secondaryButtonText}>Cerrar sesion</Text>
+    </Pressable>
+  </ScrollView>
 );
+
+const ChangePasswordScreen = ({ session, onBack }) => {
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const canSubmit = Boolean(
+    currentPassword.trim() && newPassword.trim() && !saving,
+  );
+
+  const onSubmit = async () => {
+    if (!canSubmit) return;
+
+    setSaving(true);
+
+    try {
+      await callApi({
+        endpoint: "/auth/change-password",
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          email: session?.user?.email,
+          currentPassword,
+          newPassword,
+        },
+      });
+
+      Alert.alert("Correcto", "Contrasena actualizada correctamente.");
+      onBack();
+    } catch (error) {
+      Alert.alert("Error", error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.formContainer}>
+      <Text style={styles.formTitle}>Cambiar contrasena</Text>
+      <Text style={styles.formSubtitle}>
+        Ingresa tu contrasena actual y la nueva.
+      </Text>
+
+      <TextField
+        label="Contrasena actual"
+        value={currentPassword}
+        onChangeText={setCurrentPassword}
+        placeholder="********"
+        secureTextEntry
+      />
+
+      <TextField
+        label="Nueva contrasena"
+        value={newPassword}
+        onChangeText={setNewPassword}
+        placeholder="********"
+        secureTextEntry
+      />
+
+      <Pressable
+        onPress={onSubmit}
+        disabled={!canSubmit}
+        style={[styles.primaryButton, !canSubmit && styles.buttonDisabled]}
+      >
+        {saving ? (
+          <ActivityIndicator color="#0b1f29" />
+        ) : (
+          <Text style={styles.primaryButtonText}>Guardar</Text>
+        )}
+      </Pressable>
+
+      <Pressable onPress={onBack} style={styles.linkButton}>
+        <Text style={styles.linkText}>Volver</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
+
+const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
+  const [name, setName] = useState(session?.user?.name || "");
+  const [alias, setAlias] = useState(session?.user?.alias || "");
+  const [photoUrl, setPhotoUrl] = useState(session?.user?.photoUrl || "");
+  const [email, setEmail] = useState(session?.user?.email || "");
+  const [saving, setSaving] = useState(false);
+  const pickImage = async () => {
+    try {
+      const permissionResult =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permissionResult.granted) {
+        Alert.alert(
+          "Permiso requerido",
+          "Debes permitir acceso a la galeria para seleccionar una foto.",
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        setPhotoUrl(result.assets[0].uri);
+      }
+    } catch (error) {
+      Alert.alert("Error", "No se pudo seleccionar la imagen.");
+    }
+  };
+
+  const onSubmit = async () => {
+    const cleanName = name.trim();
+    const cleanAlias = alias.trim();
+    const cleanEmail = email.trim();
+
+    if (!cleanName || cleanName.length < 1 || cleanName.length > 80) {
+      Alert.alert("Error", "El nombre debe tener entre 1 y 80 caracteres.");
+      return;
+    }
+
+    if (cleanAlias && !/^[A-Za-z0-9]{1,15}$/.test(cleanAlias)) {
+      Alert.alert(
+        "Error",
+        "El alias debe tener maximo 15 caracteres, sin espacios y solo letras o numeros.",
+      );
+      return;
+    }
+
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      Alert.alert("Error", "El correo no tiene un formato valido.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const data = await callApi({
+        endpoint: "/auth/profile",
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          userId: session?.user?.id,
+          name: cleanName,
+          alias: cleanAlias,
+          photoUrl,
+          email: cleanEmail,
+        },
+      });
+
+      onUpdateSession({
+        ...session,
+        user: data.user || session.user,
+      });
+
+      Alert.alert(
+        "Correcto",
+        "Perfil actualizado correctamente. Si cambiaste el correo, deberas confirmarlo antes de que quede activo.",
+      );
+      onBack();
+    } catch (error) {
+      Alert.alert("Error", error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.formContainer}>
+      <Text style={styles.formTitle}>Configurar perfil</Text>
+      <Text style={styles.formSubtitle}>Edita tus datos personales.</Text>
+
+      <TextField
+        label="Nombre"
+        value={name}
+        onChangeText={setName}
+        placeholder="Tu nombre"
+      />
+
+      <TextField
+        label="Alias"
+        value={alias}
+        onChangeText={setAlias}
+        placeholder="Alias sin espacios"
+      />
+
+      <TextField
+        label="Correo"
+        value={email}
+        onChangeText={setEmail}
+        placeholder="correo@dominio.com"
+        keyboardType="email-address"
+      />
+
+      <Text style={styles.label}>Foto de perfil</Text>
+
+      {photoUrl ? (
+        <Image source={{ uri: photoUrl }} style={styles.profileImage} />
+      ) : null}
+
+      <Pressable style={styles.secondaryButton} onPress={pickImage}>
+        <Text style={styles.secondaryButtonText}>Seleccionar foto</Text>
+      </Pressable>
+
+      <TextField
+        label="Foto URL (opcional)"
+        value={photoUrl}
+        onChangeText={setPhotoUrl}
+        placeholder="https://..."
+      />
+
+      <Pressable
+        onPress={onSubmit}
+        disabled={saving}
+        style={[styles.primaryButton, saving && styles.buttonDisabled]}
+      >
+        {saving ? (
+          <ActivityIndicator color="#0b1f29" />
+        ) : (
+          <Text style={styles.primaryButtonText}>Guardar perfil</Text>
+        )}
+      </Pressable>
+
+      <Pressable onPress={onBack} style={styles.linkButton}>
+        <Text style={styles.linkText}>Volver</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
+
+const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
+  const [language, setLanguage] = useState(session?.user?.language || "es");
+  const [theme, setTheme] = useState(session?.user?.theme || "SYSTEM");
+  const [explicitContent, setExplicitContent] = useState(
+    session?.user?.explicitContent || false,
+  );
+  const [showRecentActivity, setShowRecentActivity] = useState(
+    session?.user?.showRecentActivity || false,
+  );
+  const [saving, setSaving] = useState(false);
+
+  const onSubmit = async () => {
+    setSaving(true);
+
+    try {
+      const data = await callApi({
+        endpoint: "/auth/preferences",
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          userId: session?.user?.id,
+          language,
+          theme,
+          explicitContent,
+          showRecentActivity,
+        },
+      });
+
+      onUpdateSession({
+        ...session,
+        user: {
+          ...session.user,
+          ...(data.user || {}),
+          language,
+          theme,
+          explicitContent,
+          showRecentActivity,
+        },
+      });
+
+      Alert.alert("Correcto", "Preferencias actualizadas correctamente.");
+      onBack();
+    } catch (error) {
+      Alert.alert("Error", error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.formContainer}>
+      <Text style={styles.formTitle}>Preferencias</Text>
+      <Text style={styles.formSubtitle}>
+        Configura idioma, tema y privacidad.
+      </Text>
+
+      <Text style={styles.label}>Idioma</Text>
+      <View style={styles.optionRow}>
+        <OptionButton
+          label="es"
+          active={language === "es"}
+          onPress={() => setLanguage("es")}
+        />
+        <OptionButton
+          label="en"
+          active={language === "en"}
+          onPress={() => setLanguage("en")}
+        />
+      </View>
+
+      <Text style={styles.label}>Tema</Text>
+      <View style={styles.optionColumn}>
+        <OptionButton
+          label="LIGHT"
+          active={theme === "LIGHT"}
+          onPress={() => setTheme("LIGHT")}
+        />
+        <OptionButton
+          label="DARK"
+          active={theme === "DARK"}
+          onPress={() => setTheme("DARK")}
+        />
+        <OptionButton
+          label="SYSTEM"
+          active={theme === "SYSTEM"}
+          onPress={() => setTheme("SYSTEM")}
+        />
+      </View>
+
+      <Pressable
+        style={[styles.selector, explicitContent && styles.optionButtonActive]}
+        onPress={() => setExplicitContent((prev) => !prev)}
+      >
+        <Text style={styles.selectorText}>
+          Contenido explicito: {explicitContent ? "Activado" : "Desactivado"}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[
+          styles.selector,
+          showRecentActivity && styles.optionButtonActive,
+        ]}
+        onPress={() => setShowRecentActivity((prev) => !prev)}
+      >
+        <Text style={styles.selectorText}>
+          Mostrar actividad reciente:{" "}
+          {showRecentActivity ? "Activado" : "Desactivado"}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        onPress={onSubmit}
+        disabled={saving}
+        style={[styles.primaryButton, saving && styles.buttonDisabled]}
+      >
+        {saving ? (
+          <ActivityIndicator color="#0b1f29" />
+        ) : (
+          <Text style={styles.primaryButtonText}>Guardar preferencias</Text>
+        )}
+      </Pressable>
+
+      <Pressable onPress={onBack} style={styles.linkButton}>
+        <Text style={styles.linkText}>Volver</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
 
 export default function App() {
   const [screen, setScreen] = useState("home");
@@ -456,6 +807,7 @@ export default function App() {
   const goLogin = () => setScreen("login");
   const goRegister = () => setScreen("register");
   const goHome = () => setScreen("home");
+  const goDashboard = () => setScreen("dashboard");
 
   const onRegistered = (email) => {
     setPrefillEmail(email || "");
@@ -475,7 +827,6 @@ export default function App() {
         token: session?.accessToken,
       });
     } catch (_error) {
-      // logout must finish locally even if API fails
     } finally {
       setSession(null);
       setPrefillEmail("");
@@ -488,12 +839,51 @@ export default function App() {
       <View style={styles.backgroundTop} />
       <View style={styles.backgroundBottom} />
 
-      {screen === "home" ? <HomeScreen onGoLogin={goLogin} onGoRegister={goRegister} /> : null}
-      {screen === "register" ? <RegisterScreen onBack={goHome} onRegistered={onRegistered} /> : null}
-      {screen === "login" ? (
-        <LoginScreen onBack={goHome} onLoggedIn={onLoggedIn} initialEmail={prefillEmail} />
+      {screen === "home" ? (
+        <HomeScreen onGoLogin={goLogin} onGoRegister={goRegister} />
       ) : null}
-      {screen === "dashboard" ? <DashboardScreen session={session} onLogout={onLogout} /> : null}
+
+      {screen === "register" ? (
+        <RegisterScreen onBack={goHome} onRegistered={onRegistered} />
+      ) : null}
+
+      {screen === "login" ? (
+        <LoginScreen
+          onBack={goHome}
+          onLoggedIn={onLoggedIn}
+          initialEmail={prefillEmail}
+        />
+      ) : null}
+
+      {screen === "dashboard" ? (
+        <DashboardScreen
+          session={session}
+          onLogout={onLogout}
+          onGoChangePassword={() => setScreen("changePassword")}
+          onGoProfile={() => setScreen("profile")}
+          onGoPreferences={() => setScreen("preferences")}
+        />
+      ) : null}
+
+      {screen === "changePassword" ? (
+        <ChangePasswordScreen session={session} onBack={goDashboard} />
+      ) : null}
+
+      {screen === "profile" ? (
+        <ProfileScreen
+          session={session}
+          onBack={goDashboard}
+          onUpdateSession={setSession}
+        />
+      ) : null}
+
+      {screen === "preferences" ? (
+        <PreferencesScreen
+          session={session}
+          onBack={goDashboard}
+          onUpdateSession={setSession}
+        />
+      ) : null}
 
       <Text style={styles.apiHint}>API: {API_BASE_URL}</Text>
       <StatusBar style="light" />
@@ -502,6 +892,13 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  profileImage: {
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    marginBottom: 12,
+    alignSelf: "center",
+  },
   safe: {
     flex: 1,
     backgroundColor: "#0d1f2b",
@@ -554,23 +951,10 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     maxWidth: 330,
   },
-  heroWrap: {
+  heroCard: {
     marginTop: 30,
     marginBottom: 34,
-    alignItems: "center",
-    justifyContent: "center",
-    height: 190,
-  },
-  pulseRing: {
-    position: "absolute",
-    width: 186,
-    height: 186,
-    borderRadius: 93,
-    backgroundColor: "#2f9e9a",
-  },
-  heroCard: {
     width: "100%",
-    maxWidth: 340,
     borderRadius: 22,
     paddingVertical: 24,
     paddingHorizontal: 20,
@@ -578,15 +962,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#2f9e9a",
     alignItems: "center",
-    shadowColor: "#061118",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.5,
-    shadowRadius: 14,
-    elevation: 8,
-  },
-  heroIcon: {
-    fontSize: 44,
-    marginBottom: 8,
   },
   heroText: {
     color: "#dff5f2",
@@ -620,6 +995,7 @@ const styles = StyleSheet.create({
     color: "#cde2ec",
     fontWeight: "700",
     marginBottom: 5,
+    marginTop: 8,
   },
   input: {
     borderWidth: 1,
@@ -636,7 +1012,8 @@ const styles = StyleSheet.create({
     backgroundColor: "#143042",
     borderRadius: 12,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 12,
+    marginBottom: 10,
   },
   selectorText: {
     color: "#f9fbfd",
@@ -651,6 +1028,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 8,
     marginTop: 8,
+    marginBottom: 10,
+  },
+  optionColumn: {
+    gap: 8,
+    marginTop: 8,
+    marginBottom: 10,
   },
   optionButton: {
     flex: 1,
@@ -691,6 +1074,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
+    marginBottom: 10,
   },
   secondaryButtonText: {
     color: "#e7f7f4",
