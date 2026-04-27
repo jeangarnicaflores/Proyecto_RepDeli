@@ -1,8 +1,10 @@
-import dotenv from "dotenv";
-dotenv.config();
 import express from "express";
 import http from "http";
-import "./config/database.js";
+import cors from "cors";
+import morgan from "morgan";
+import apiRouter from "./apis/index.js";
+import prisma from "./connections/prisma.js";
+import { notFoundHandler, errorHandler } from "./middlewares/error-handler.js";
 
 export default class Server {
   constructor() {
@@ -12,14 +14,29 @@ export default class Server {
     this.routes();
   }
   listen() {
-    this.app.listen(process.env.PORT, () => {
-      console.log("Hola!!");
+    const port = Number(process.env.PORT) || 3000;
+
+    this.server.listen(port, async () => {
+      await prisma.$connect();
+      console.log(`API lista para Expo en http://localhost:${port}`);
     });
   }
 
   routes() {
-    this.app.use("/", (req, res) => {
-      res.json({ contrasena: "Hola123" });
+    this.app.use(cors());
+    this.app.use(express.json());
+    this.app.use(morgan("dev"));
+
+    this.app.get("/", (_, res) => {
+      res.json({
+        ok: true,
+        message: "RepDeli API",
+        docsHint: "Usa /api/v1",
+      });
     });
+
+    this.app.use("/api/v1", apiRouter);
+    this.app.use(notFoundHandler);
+    this.app.use(errorHandler);
   }
 }
