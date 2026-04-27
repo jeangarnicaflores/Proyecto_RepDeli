@@ -1,86 +1,127 @@
-# Backend Ayudantía DSM
+# RepDeli Backend (Expo + Prisma + SQLite)
 
-Proyecto backend hecho con Node.js, Express, Sequelize y SQLite. La aplicación arranca desde `src/app.js`, crea un servidor HTTP en `src/server.js` y valida la conexión a la base de datos al cargar `src/config/database.js`.
+Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion) y `ACC-03` (cerrar sesion), pensado para consumo desde Expo.
 
-## Requisitos
+## Stack
 
-- Node.js instalado
-- npm instalado
+- Node.js + Express
+- Prisma ORM
+- SQLite (`RepDeli.base`)
 
-## Instalación
+## Configuracion
 
-1. Clona o abre el proyecto en tu máquina.
-2. Instala dependencias:
+Archivo `.env` en la raiz:
+
+```env
+DATABASE_URL="file:C:/Users/Mayisus/Documents/GitHub/Proyecto_RepDeli/RepDeli.base"
+PORT=3000
+NODE_ENV=development
+EMAIL_TOKEN_TTL_MINUTES=30
+LOGIN_MAX_FAILED_ATTEMPTS=5
+LOGIN_LOCK_MINUTES=5
+SESSION_TTL_HOURS=24
+```
+
+## Uso para correr el programa
+
+Ejecuta el sistema en 2 terminales: una para backend y otra para Expo.
+
+### 1) Preparacion inicial (solo la primera vez)
 
 ```bash
+# en la raiz del repo
+npm install
+npm run prisma:generate
+npm run prisma:push
+
+# frontend expo
+cd expo-client
 npm install
 ```
 
-3. Crea o revisa el archivo `.env` en la raíz del proyecto.
-4. Define al menos la variable `PORT`.
-
-Ejemplo:
-
-```env
-PORT=3000
-```
-
-## Ejecución
-
-Para iniciar el proyecto en modo desarrollo:
+### 2) Levantar backend
 
 ```bash
+# terminal 1 (raiz del repo)
 npm run dev
 ```
 
-La aplicación levanta un servidor Express en el puerto definido en `.env` y, al iniciar, intenta conectarse a SQLite.
+Backend activo en:
 
-## Estructura del proyecto
+- `http://localhost:3000`
+- `http://localhost:3000/api/v1/health`
 
-### Archivos y carpetas raíz
+### 3) Levantar app Expo
 
-- `.env`: variables de entorno del proyecto, como el puerto del servidor.
-- `.git/`: historial y metadatos internos de Git.
-- `.gitignore`: archivos y carpetas que Git no debe versionar.
-- `.sequelizerc`: configuración de rutas para Sequelize CLI.
-- `package.json`: definición del proyecto, dependencias y scripts.
-- `package-lock.json`: bloquea versiones exactas de las dependencias instaladas.
-- `node_modules/`: dependencias instaladas por npm. No se edita manualmente.
+```bash
+# terminal 2
+cd expo-client
+npx expo start --clear
+```
 
-### Carpeta `src/`
+Escanea QR con Expo Go o abre emulador.
 
-Contiene el código principal de la aplicación.
+### 4) Flujo de prueba recomendado
 
-- `src/app.js`: punto de entrada actual de la aplicación. Crea el servidor e inicia la escucha.
-- `src/server.js`: clase principal del servidor. Configura Express, carga variables de entorno y define las rutas base.
-- `src/config/`: configuración general del proyecto.
-- `src/controllers/`: aquí irán los controladores que recibirán la lógica de cada endpoint.
-- `src/models/`: aquí irán los modelos de Sequelize que representen las tablas de la base de datos.
-- `src/routes/`: aquí se definirán las rutas de la API y su relación con los controladores.
-- `src/database/`: carpeta destinada a la base de datos local y a la organización de migraciones.
+1. Abre la app y entra a `Registrarse`.
+2. Crea una cuenta.
+3. Vuelve e inicia sesion con el mismo correo y contrasena.
+4. Prueba `Cerrar sesion`.
 
-### Carpeta `src/config/`
+### 5) Errores comunes
 
-- `src/config/database.js`: configura Sequelize con SQLite y valida la conexión al iniciar la aplicación.
+- `EADDRINUSE: 3000`: ya hay otro backend corriendo en ese puerto. Cierra el proceso anterior.
+- Si falla conexion desde celular fisico, verifica que PC y celular esten en la misma red Wi-Fi.
 
-### Carpeta `src/database/`
+## Estructura actual del proyecto
 
-- `src/database/database.sqlite`: archivo físico de la base de datos SQLite.
-- `src/database/migrations/`: carpeta reservada para migraciones de la base de datos.
+```text
+prisma/
+  schema.prisma
 
-## Estado actual del proyecto
+src/
+  app.js
+  server.js
+  apis/
+    index.js
+    health/
+      health.routes.js
+    auth/
+      auth.routes.js
+      auth.controller.js
+      auth.service.js
+      auth.validators.js
+  connections/
+    prisma.js
+  middlewares/
+    error-handler.js
+  utils/
+    http-error.js
+    security.js
+```
 
-Hasta este momento el proyecto tiene lo siguiente listo:
+Nota: esta base ya no usa Sequelize ni carpetas antiguas como `src/config/database.js`, `src/models`, `src/routes` o `src/database`.
 
-- servidor Express inicializado
-- conexión a SQLite configurada
-- estructura base para rutas, controladores y modelos
-- carpeta para migraciones preparada
+## Endpoints de autenticacion
 
-Todavía no hay rutas, modelos, controladores ni migraciones implementadas. La respuesta actual del servidor está definida de forma temporal en `src/server.js`.
+Base URL: `http://localhost:3000/api/v1`
 
-## Notas importantes
+- `POST /auth/register/check-account`
+- `POST /auth/register/email`
+- `POST /auth/register/verify-email`
+- `POST /auth/register/resend-verification`
+- `POST /auth/register/oauth`
+- `POST /auth/login`
+- `POST /auth/logout`
 
-- El servidor usa `process.env.PORT`, por lo que el archivo `.env` debe incluir ese valor.
-- La base de datos está configurada con SQLite y apunta al archivo `src/database/database.sqlite`.
-- La configuración de Sequelize CLI en `.sequelizerc` espera la estructura actual dentro de `src/`.
+## Notas para Expo
+
+- Respuesta estandar: `{ ok, data }` o `{ ok, error }`.
+- En `NODE_ENV=development` se devuelve `debug.verificationToken` para probar verificacion de correo sin SMTP.
+- `POST /auth/login` devuelve `accessToken` para usar como `Authorization: Bearer <token>`.
+
+## Expo frontend incluido
+
+Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login y cierre de sesion conectados a la API.
+
+La app detecta automaticamente la IP host de Expo para conectarse al backend.
