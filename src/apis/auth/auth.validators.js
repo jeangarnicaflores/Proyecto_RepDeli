@@ -313,9 +313,59 @@ export const validateUpdatePreferencesPayload = (body) => {
   const theme = asOptionalString(body?.theme);
   const explicitContent = body?.explicitContent;
   const showRecentActivity = body?.showRecentActivity;
+  const orderNotifications = body?.orderNotifications;
+  const promotionNotifications = body?.promotionNotifications;
 
   if (!userId) {
     throw new HttpError(400, "El usuario es obligatorio.", "USER_REQUIRED");
+  }
+
+  if (language !== "es" && language !== "en") {
+    throw new HttpError(
+      400,
+      "El idioma solo puede ser es o en.",
+      "INVALID_LANGUAGE",
+    );
+  }
+
+  if (theme !== "LIGHT" && theme !== "DARK" && theme !== "SYSTEM") {
+    throw new HttpError(
+      400,
+      "El tema solo puede ser LIGHT, DARK o SYSTEM.",
+      "INVALID_THEME",
+    );
+  }
+
+  if (typeof explicitContent !== "boolean") {
+    throw new HttpError(
+      400,
+      "El contenido explicito debe ser verdadero o falso.",
+      "INVALID_EXPLICIT_CONTENT",
+    );
+  }
+
+  if (typeof showRecentActivity !== "boolean") {
+    throw new HttpError(
+      400,
+      "La actividad reciente debe ser verdadera o falsa.",
+      "INVALID_RECENT_ACTIVITY",
+    );
+  }
+
+  if (typeof orderNotifications !== "boolean") {
+    throw new HttpError(
+      400,
+      "Las notificaciones de pedido deben ser verdaderas o falsas.",
+      "INVALID_ORDER_NOTIFICATIONS",
+    );
+  }
+
+  if (typeof promotionNotifications !== "boolean") {
+    throw new HttpError(
+      400,
+      "Las notificaciones promocionales deben ser verdaderas o falsas.",
+      "INVALID_PROMOTION_NOTIFICATIONS",
+    );
   }
 
   return {
@@ -324,5 +374,7 @@ export const validateUpdatePreferencesPayload = (body) => {
     theme,
     explicitContent,
     showRecentActivity,
+    orderNotifications,
+    promotionNotifications,
   };
 };

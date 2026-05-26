@@ -29,6 +29,8 @@ const asPublicUser = (user) => ({
   theme: user.theme,
   explicitContent: user.explicitContent,
   showRecentActivity: user.showRecentActivity,
+  orderNotifications: user.orderNotifications,
+  promotionNotifications: user.promotionNotifications,
   createdAt: user.createdAt,
 });
 
@@ -636,6 +638,8 @@ export const updatePreferences = async ({
   theme,
   explicitContent,
   showRecentActivity,
+  orderNotifications,
+  promotionNotifications,
 }) => {
   const updatedUser = await prisma.user.update({
     where: { id: userId },
@@ -644,6 +648,8 @@ export const updatePreferences = async ({
       theme,
       explicitContent,
       showRecentActivity,
+      orderNotifications,
+      promotionNotifications,
     },
   });
 

@@ -25,6 +25,8 @@ model User {
   theme                   String                   @default("SYSTEM")
   explicitContent         Boolean                  @default(false)
   showRecentActivity      Boolean                  @default(false)
+  orderNotifications     Boolean @default(false)
+  promotionNotifications Boolean @default(false)
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
   authAccounts            AuthAccount[]

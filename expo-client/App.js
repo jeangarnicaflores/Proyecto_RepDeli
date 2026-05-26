@@ -1,5 +1,6 @@
 import * as ImagePicker from "expo-image-picker";
 import { StatusBar } from "expo-status-bar";
+import * as Notifications from "expo-notifications";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -678,7 +679,51 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
   const [showRecentActivity, setShowRecentActivity] = useState(
     session?.user?.showRecentActivity || false,
   );
+  const [orderNotifications, setOrderNotifications] = useState(
+    session?.user?.orderNotifications || false,
+  );
+  const [promotionNotifications, setPromotionNotifications] = useState(
+    session?.user?.promotionNotifications || false,
+  );
   const [saving, setSaving] = useState(false);
+
+  const requestNotificationPermission = async () => {
+    const current = await Notifications.getPermissionsAsync();
+
+    if (current.granted) {
+      return true;
+    }
+
+    const requested = await Notifications.requestPermissionsAsync();
+
+    if (!requested.granted) {
+      Alert.alert(
+        "Permiso requerido",
+        "Para recibir notificaciones debes activarlas desde la configuracion del telefono.",
+      );
+      return false;
+    }
+
+    return true;
+  };
+
+  const toggleOrderNotifications = async () => {
+    if (!orderNotifications) {
+      const allowed = await requestNotificationPermission();
+      if (!allowed) return;
+    }
+
+    setOrderNotifications(!orderNotifications);
+  };
+
+  const togglePromotionNotifications = async () => {
+    if (!promotionNotifications) {
+      const allowed = await requestNotificationPermission();
+      if (!allowed) return;
+    }
+
+    setPromotionNotifications(!promotionNotifications);
+  };
 
   const onSubmit = async () => {
     setSaving(true);
@@ -694,6 +739,8 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
           theme,
           explicitContent,
           showRecentActivity,
+          orderNotifications,
+          promotionNotifications,
         },
       });
 
@@ -706,6 +753,8 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
           theme,
           explicitContent,
           showRecentActivity,
+          orderNotifications,
+          promotionNotifications,
         },
       });
 
@@ -720,9 +769,14 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
 
   return (
     <ScrollView contentContainerStyle={styles.formContainer}>
-      <Text style={styles.formTitle}>Preferencias</Text>
+      <Text style={styles.formTitle}>
+        {language === "es" ? "Preferencias" : "Preferences"}
+      </Text>
+
       <Text style={styles.formSubtitle}>
-        Configura idioma, tema y privacidad.
+        {language === "es"
+          ? "Configura idioma, tema, contenido, notificaciones y privacidad."
+          : "Configure language, theme, content, notifications and privacy."}
       </Text>
 
       <Text style={styles.label}>Idioma</Text>
@@ -760,23 +814,56 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
 
       <Pressable
         style={[styles.selector, explicitContent && styles.optionButtonActive]}
-        onPress={() => setExplicitContent((prev) => !prev)}
+        onPress={() => setExplicitContent(!explicitContent)}
       >
         <Text style={styles.selectorText}>
           Contenido explicito: {explicitContent ? "Activado" : "Desactivado"}
         </Text>
       </Pressable>
 
+      {!explicitContent ? (
+        <Text style={styles.formSubtitle}>
+          El contenido marcado como explicito sera ocultado por tus
+          preferencias.
+        </Text>
+      ) : null}
+
       <Pressable
         style={[
           styles.selector,
           showRecentActivity && styles.optionButtonActive,
         ]}
-        onPress={() => setShowRecentActivity((prev) => !prev)}
+        onPress={() => setShowRecentActivity(!showRecentActivity)}
       >
         <Text style={styles.selectorText}>
           Mostrar actividad reciente:{" "}
           {showRecentActivity ? "Activado" : "Desactivado"}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[
+          styles.selector,
+          orderNotifications && styles.optionButtonActive,
+        ]}
+        onPress={toggleOrderNotifications}
+      >
+        <Text style={styles.selectorText}>
+          Notificaciones de pedido:{" "}
+          {orderNotifications ? "Activadas" : "Desactivadas"}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        style={[
+          styles.selector,
+          promotionNotifications && styles.optionButtonActive,
+        ]}
+        onPress={togglePromotionNotifications}
+      >
+        <Text style={styles.selectorText}>
+          Notificaciones promocionales:{" "}
+          {promotionNotifications ? "Activadas" : "Desactivadas"}
         </Text>
       </Pressable>
 
@@ -885,7 +972,6 @@ export default function App() {
         />
       ) : null}
 
-      <Text style={styles.apiHint}>API: {API_BASE_URL}</Text>
       <StatusBar style="light" />
     </SafeAreaView>
   );
