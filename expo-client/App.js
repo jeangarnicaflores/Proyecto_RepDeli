@@ -1,6 +1,5 @@
 import * as ImagePicker from "expo-image-picker";
 import { StatusBar } from "expo-status-bar";
-import * as Notifications from "expo-notifications";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -19,6 +18,22 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
+const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 6000);
+const IS_EXPO_GO = Constants.appOwnership === "expo";
+
+const getNotificationsModule = () => {
+  if (IS_EXPO_GO) {
+    return null;
+  }
+
+  try {
+    return require("expo-notifications");
+  } catch (_error) {
+    return null;
+  }
+};
+
 const resolveApiBaseUrl = () => {
   const hostUri =
     Constants.expoConfig?.hostUri ||
@@ -28,27 +43,79 @@ const resolveApiBaseUrl = () => {
   const inferredHost = hostUri ? hostUri.split(":")[0] : null;
 
   if (inferredHost) {
-    return `http://${inferredHost}:3000/api/v1`;
+    return `http://${inferredHost}:${API_PORT}/api/v1`;
   }
 
   if (Platform.OS === "android") {
-    return "http://10.0.2.2:3000/api/v1";
+    return `http://10.0.2.2:${API_PORT}/api/v1`;
   }
 
-  return "http://localhost:3000/api/v1";
+  return `http://localhost:${API_PORT}/api/v1`;
 };
 
 const API_BASE_URL = resolveApiBaseUrl();
+
+const fetchWithTimeout = async (url, options, timeoutMs = API_TIMEOUT_MS) => {
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+
+  let timeoutId = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timeoutId = setTimeout(() => {
+      if (controller) {
+        controller.abort();
+      }
+
+      const timeoutError = new Error("REQUEST_TIMEOUT");
+      timeoutError.code = "REQUEST_TIMEOUT";
+      reject(timeoutError);
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([
+      fetch(
+        url,
+        controller ? { ...options, signal: controller.signal } : options,
+      ),
+      timeoutPromise,
+    ]);
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId);
+    }
+  }
+};
 
 const callApi = async ({ endpoint, method = "POST", body, token }) => {
   const headers = { "Content-Type": "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  let response = null;
+
+  try {
+    response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (error) {
+    if (
+      error?.code === "REQUEST_TIMEOUT" ||
+      error?.message === "REQUEST_TIMEOUT" ||
+      error?.name === "AbortError"
+    ) {
+      throw new Error(
+        `NETWORK_TIMEOUT: La API no respondio en ${
+          API_TIMEOUT_MS / 1000
+        } segundos.`,
+      );
+    }
+
+    throw new Error(
+      `NETWORK_ERROR: No se pudo conectar con la API en ${API_BASE_URL}.`,
+    );
+  }
 
   let payload = null;
 
@@ -179,6 +246,7 @@ const HomeScreen = ({ onGoLogin, onGoRegister }) => {
       </Text>
 
       <View style={styles.heroCard}>
+        <Text style={styles.heroTruck}>{"\uD83D\uDE9A"}</Text>
         <Text style={styles.heroText}>Entrega en movimiento</Text>
       </View>
 
@@ -688,6 +756,23 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
   const [saving, setSaving] = useState(false);
 
   const requestNotificationPermission = async () => {
+    if (IS_EXPO_GO) {
+      Alert.alert(
+        "Expo Go",
+        "Las notificaciones push no estan disponibles en Expo Go. Usa un development build para probarlas.",
+      );
+      return false;
+    }
+
+    const Notifications = getNotificationsModule();
+    if (!Notifications) {
+      Alert.alert(
+        "Error",
+        "No se pudo cargar el modulo de notificaciones en este dispositivo.",
+      );
+      return false;
+    }
+
     const current = await Notifications.getPermissionsAsync();
 
     if (current.granted) {
@@ -1053,6 +1138,10 @@ const styles = StyleSheet.create({
     color: "#dff5f2",
     fontSize: 16,
     fontWeight: "600",
+  },
+  heroTruck: {
+    fontSize: 36,
+    marginBottom: 8,
   },
   formContainer: {
     flexGrow: 1,

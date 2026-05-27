@@ -24,42 +24,43 @@ SESSION_TTL_HOURS=24
 
 ## Uso para correr el programa
 
-Ejecuta el sistema en 2 terminales: una para backend y otra para Expo.
+Ahora puedes ejecutar backend + Expo en una sola terminal con un solo comando.
 
 ### 1) Preparacion inicial (solo la primera vez)
 
 ```bash
 # en la raiz del repo
 npm install
-npm run prisma:generate
-npm run prisma:push
-
-# frontend expo
-cd expo-client
-npm install
+npm run prisma:sync
 ```
 
-### 2) Levantar backend
+`prisma:sync` ejecuta `prisma:push` + `prisma:generate`.
+
+### 2) Levantar todo en una sola terminal (backend + Expo)
 
 ```bash
-# terminal 1 (raiz del repo)
+# raiz del repo
 npm run dev
 ```
 
 Backend activo en:
 
-- `http://localhost:3000`
-- `http://localhost:3000/api/v1/health`
+- `http://localhost:<PORT>`
+- `http://localhost:<PORT>/api/v1/health`
 
-### 3) Levantar app Expo
+Expo se abre desde el mismo comando en paralelo (QR / emulador).
+Si estas en terminal local, veras la interfaz completa de Expo (QR y atajos de teclado).
+`npm run dev` sincroniza Prisma automaticamente (`db push` + `generate`) antes de iniciar.
+
+### 3) Opcional: levantar solo una parte
 
 ```bash
-# terminal 2
-cd expo-client
-npx expo start --clear
-```
+# solo backend
+npm run dev:api
 
-Escanea QR con Expo Go o abre emulador.
+# solo Expo
+npm run dev:expo
+```
 
 ### 4) Flujo de prueba recomendado
 
@@ -70,8 +71,9 @@ Escanea QR con Expo Go o abre emulador.
 
 ### 5) Errores comunes
 
-- `EADDRINUSE: 3000`: ya hay otro backend corriendo en ese puerto. Cierra el proceso anterior.
+- `EADDRINUSE` en `<PORT>`: ya hay otro backend corriendo en ese puerto. Cierra el proceso anterior.
 - Si falla conexion desde celular fisico, verifica que PC y celular esten en la misma red Wi-Fi.
+- Si la terminal queda "pegada" o no responde al detener, abre otra terminal en la raiz y ejecuta `npm run dev:stop`.
 
 ## Estructura actual del proyecto
 
@@ -104,7 +106,7 @@ Nota: esta base ya no usa Sequelize ni carpetas antiguas como `src/config/databa
 
 ## Endpoints de autenticacion
 
-Base URL: `http://localhost:3000/api/v1`
+Base URL: `http://localhost:<PORT>/api/v1`
 
 - `POST /auth/register/check-account`
 - `POST /auth/register/email`
