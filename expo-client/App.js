@@ -19,7 +19,7 @@ import {
 import Constants from "expo-constants";
 
 const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
-const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 6000);
+const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 3500);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
 const getNotificationsModule = () => {
@@ -134,6 +134,27 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
   return payload?.data || payload;
 };
 
+const toQueryString = (params) =>
+  Object.entries(params)
+    .filter(([, value]) => value !== null && value !== undefined && value !== "")
+    .map(
+      ([key, value]) =>
+        `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`,
+    )
+    .join("&");
+
+const formatPrice = (amount, currency = "CLP") => {
+  try {
+    return new Intl.NumberFormat("es-CL", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  } catch (_error) {
+    return `$${amount}`;
+  }
+};
+
 const TextField = ({
   label,
   value,
@@ -246,7 +267,7 @@ const HomeScreen = ({ onGoLogin, onGoRegister }) => {
       </Text>
 
       <View style={styles.heroCard}>
-        <Text style={styles.heroTruck}>{"\uD83D\uDE9A"}</Text>
+        <Text style={styles.heroTruck}>CAMION</Text>
         <Text style={styles.heroText}>Entrega en movimiento</Text>
       </View>
 
@@ -458,6 +479,7 @@ const DashboardScreen = ({
   onGoChangePassword,
   onGoProfile,
   onGoPreferences,
+  onGoCatalog,
 }) => (
   <ScrollView contentContainerStyle={styles.formContainer}>
     <Text style={styles.formTitle}>Sesion activa</Text>
@@ -502,11 +524,495 @@ const DashboardScreen = ({
       <Text style={styles.primaryButtonText}>Preferencias</Text>
     </Pressable>
 
+    <Pressable style={styles.primaryButton} onPress={onGoCatalog}>
+      <Text style={styles.primaryButtonText}>Catalogo de productos (CAT-01)</Text>
+    </Pressable>
+
     <Pressable style={styles.secondaryButton} onPress={onLogout}>
       <Text style={styles.secondaryButtonText}>Cerrar sesion</Text>
     </Pressable>
   </ScrollView>
 );
+
+const FilterPill = ({ label, active, onPress }) => (
+  <Pressable
+    onPress={onPress}
+    style={[styles.filterPill, active && styles.filterPillActive]}
+  >
+    <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+      {label}
+    </Text>
+  </Pressable>
+);
+
+const CatalogProductCard = ({ product, onPress }) => (
+  <Pressable style={styles.catalogCard} onPress={onPress}>
+    {product?.imageUrl ? (
+      <Image source={{ uri: product.imageUrl }} style={styles.catalogImage} />
+    ) : (
+      <View style={[styles.catalogImage, styles.catalogImageFallback]}>
+        <Text style={styles.catalogMuted}>Sin imagen</Text>
+      </View>
+    )}
+
+    <Text style={styles.catalogProductName}>{product?.name || "-"}</Text>
+    <Text style={styles.catalogProductDescription}>
+      {product?.shortDescription || "Sin descripcion"}
+    </Text>
+    <Text style={styles.catalogProductMeta}>
+      {product?.category?.name || "Sin categoria"} |{" "}
+      {product?.vendor?.name || "Sin vendedor"}
+    </Text>
+    <Text style={styles.catalogProductPrice}>
+      {formatPrice(product?.price?.amount || 0, product?.price?.currency || "CLP")}
+    </Text>
+    <Text style={styles.catalogProductStock}>
+      {product?.availability?.inStock
+        ? `Stock disponible: ${product?.availability?.stock || 0}`
+        : "Sin stock"}
+    </Text>
+  </Pressable>
+);
+
+const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("");
+  const [selectedVendor, setSelectedVendor] = useState("");
+  const [onlyAvailable, setOnlyAvailable] = useState(false);
+  const [featuredOnly, setFeaturedOnly] = useState(false);
+  const [page, setPage] = useState(1);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [catalogData, setCatalogData] = useState({
+    products: [],
+    total: 0,
+    totalPages: 1,
+    page: 1,
+    filters: { categories: [], vendors: [] },
+  });
+  const [suggestions, setSuggestions] = useState([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      setSearchQuery(searchInput.trim());
+    }, 260);
+
+    return () => clearTimeout(timeoutId);
+  }, [searchInput]);
+
+  useEffect(() => {
+    const query = searchInput.trim();
+    if (query.length < 2) {
+      setSuggestions([]);
+      setShowSuggestions(false);
+      setLoadingSuggestions(false);
+      return;
+    }
+
+    let mounted = true;
+    const timeoutId = setTimeout(async () => {
+      setLoadingSuggestions(true);
+      try {
+        const queryString = toQueryString({ q: query });
+        const data = await callApi({
+          endpoint: `/catalog/suggestions?${queryString}`,
+          method: "GET",
+          token: session?.accessToken,
+        });
+
+        if (!mounted) return;
+        setSuggestions(data?.suggestions || []);
+        setShowSuggestions(true);
+      } catch (_error) {
+        if (!mounted) return;
+        setSuggestions([]);
+        setShowSuggestions(false);
+      } finally {
+        if (mounted) setLoadingSuggestions(false);
+      }
+    }, 220);
+
+    return () => {
+      mounted = false;
+      clearTimeout(timeoutId);
+    };
+  }, [searchInput, session?.accessToken]);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadCatalog = async () => {
+      setLoading(true);
+      setErrorMessage("");
+
+      try {
+        const queryString = toQueryString({
+          page,
+          limit: 12,
+          q: searchQuery,
+          category: selectedCategory,
+          vendor: selectedVendor,
+          featured: featuredOnly ? true : "",
+          available: onlyAvailable ? true : "",
+        });
+
+        const data = await callApi({
+          endpoint: `/catalog/products?${queryString}`,
+          method: "GET",
+          token: session?.accessToken,
+        });
+
+        if (!mounted) return;
+        setCatalogData({
+          products: data?.products || [],
+          total: data?.total || 0,
+          totalPages: data?.totalPages || 1,
+          page: data?.page || 1,
+          filters: data?.filters || { categories: [], vendors: [] },
+        });
+      } catch (error) {
+        if (!mounted) return;
+        setErrorMessage(error?.message || "No se pudo cargar el catalogo.");
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+
+    loadCatalog();
+
+    return () => {
+      mounted = false;
+    };
+  }, [
+    page,
+    reloadTick,
+    searchQuery,
+    selectedCategory,
+    selectedVendor,
+    featuredOnly,
+    onlyAvailable,
+    session?.accessToken,
+  ]);
+
+  const applyCategory = (slug) => {
+    setSelectedCategory(slug);
+    setPage(1);
+  };
+
+  const applyVendor = (slug) => {
+    setSelectedVendor(slug);
+    setPage(1);
+  };
+
+  const toggleFeatured = () => {
+    setFeaturedOnly((previous) => !previous);
+    setPage(1);
+  };
+
+  const toggleAvailable = () => {
+    setOnlyAvailable((previous) => !previous);
+    setPage(1);
+  };
+
+  const onSuggestionPress = (text) => {
+    setSearchInput(text);
+    setSearchQuery(text.trim());
+    setShowSuggestions(false);
+    setPage(1);
+  };
+
+  const goPreviousPage = () => {
+    if (page <= 1) return;
+    setPage((current) => current - 1);
+  };
+
+  const goNextPage = () => {
+    if (page >= catalogData.totalPages) return;
+    setPage((current) => current + 1);
+  };
+
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.catalogContainer}
+    >
+      <Text style={styles.formTitle}>Catalogo CAT-01</Text>
+      <Text style={styles.formSubtitle}>
+        Explora productos, busca por texto y filtra por categoria o vendedor.
+      </Text>
+
+      <TextField
+        label="Buscar producto"
+        value={searchInput}
+        onChangeText={(text) => {
+          setSearchInput(text);
+          setPage(1);
+          if (!text.trim()) setShowSuggestions(false);
+        }}
+        placeholder="Ej: filtro, bateria, freno"
+      />
+
+      {loadingSuggestions ? (
+        <Text style={styles.catalogMuted}>Buscando sugerencias...</Text>
+      ) : null}
+
+      {showSuggestions && suggestions.length > 0 ? (
+        <View style={styles.suggestionsCard}>
+          {suggestions.map((suggestion) => (
+            <Pressable
+              key={suggestion.id}
+              style={styles.suggestionItem}
+              onPress={() => onSuggestionPress(suggestion.text)}
+            >
+              <Text style={styles.suggestionText}>{suggestion.text}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      <Text style={styles.label}>Categoria</Text>
+      <View style={styles.filterRowWrap}>
+        <FilterPill
+          label="Todas"
+          active={selectedCategory === ""}
+          onPress={() => applyCategory("")}
+        />
+        {(catalogData.filters?.categories || []).map((category) => (
+          <FilterPill
+            key={category.id}
+            label={category.name}
+            active={selectedCategory === category.slug}
+            onPress={() => applyCategory(category.slug)}
+          />
+        ))}
+      </View>
+
+      <Text style={styles.label}>Vendedor</Text>
+      <View style={styles.filterRowWrap}>
+        <FilterPill
+          label="Todos"
+          active={selectedVendor === ""}
+          onPress={() => applyVendor("")}
+        />
+        {(catalogData.filters?.vendors || []).map((vendor) => (
+          <FilterPill
+            key={vendor.id}
+            label={vendor.name}
+            active={selectedVendor === vendor.slug}
+            onPress={() => applyVendor(vendor.slug)}
+          />
+        ))}
+      </View>
+
+      <View style={styles.filterRowWrap}>
+        <FilterPill
+          label={featuredOnly ? "Destacados: SI" : "Destacados: NO"}
+          active={featuredOnly}
+          onPress={toggleFeatured}
+        />
+        <FilterPill
+          label={onlyAvailable ? "Con stock: SI" : "Con stock: NO"}
+          active={onlyAvailable}
+          onPress={toggleAvailable}
+        />
+      </View>
+
+      <Text style={styles.catalogCounter}>
+        Resultados: {catalogData.total} (pagina {page} de {catalogData.totalPages})
+      </Text>
+
+      {loading ? (
+        <View style={styles.catalogStatusBox}>
+          <ActivityIndicator color="#20b2aa" />
+          <Text style={styles.catalogMuted}>Cargando productos...</Text>
+        </View>
+      ) : null}
+
+      {!loading && errorMessage ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogErrorText}>{errorMessage}</Text>
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => setReloadTick((current) => current + 1)}
+          >
+            <Text style={styles.secondaryButtonText}>Reintentar</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {!loading && !errorMessage && catalogData.products.length === 0 ? (
+        <Text style={styles.catalogMuted}>
+          No se encontraron productos para estos filtros.
+        </Text>
+      ) : null}
+
+      {!loading && !errorMessage
+        ? catalogData.products.map((product) => (
+            <CatalogProductCard
+              key={product.id}
+              product={product}
+              onPress={() => {
+                setShowSuggestions(false);
+                onOpenProduct(product.id);
+              }}
+            />
+          ))
+        : null}
+
+      <View style={styles.paginationRow}>
+        <Pressable
+          style={[
+            styles.secondaryButton,
+            styles.paginationButton,
+            page <= 1 && styles.buttonDisabled,
+          ]}
+          onPress={goPreviousPage}
+          disabled={page <= 1}
+        >
+          <Text style={styles.secondaryButtonText}>Anterior</Text>
+        </Pressable>
+        <Pressable
+          style={[
+            styles.secondaryButton,
+            styles.paginationButton,
+            page >= catalogData.totalPages && styles.buttonDisabled,
+          ]}
+          onPress={goNextPage}
+          disabled={page >= catalogData.totalPages}
+        >
+          <Text style={styles.secondaryButtonText}>Siguiente</Text>
+        </Pressable>
+      </View>
+
+      <Pressable style={styles.linkButton} onPress={onBack}>
+        <Text style={styles.linkText}>Volver al dashboard</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
+
+const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [detail, setDetail] = useState(null);
+
+  useEffect(() => {
+    if (!productId) return;
+
+    let mounted = true;
+    const loadDetail = async () => {
+      setLoading(true);
+      setErrorMessage("");
+
+      try {
+        const data = await callApi({
+          endpoint: `/catalog/products/${productId}`,
+          method: "GET",
+          token: session?.accessToken,
+        });
+
+        if (!mounted) return;
+        setDetail(data);
+      } catch (error) {
+        if (!mounted) return;
+        setErrorMessage(error?.message || "No se pudo cargar el detalle.");
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
+
+    loadDetail();
+
+    return () => {
+      mounted = false;
+    };
+  }, [productId, session?.accessToken]);
+
+  return (
+    <ScrollView contentContainerStyle={styles.catalogContainer}>
+      <Text style={styles.formTitle}>Detalle de producto</Text>
+
+      {loading ? (
+        <View style={styles.catalogStatusBox}>
+          <ActivityIndicator color="#20b2aa" />
+          <Text style={styles.catalogMuted}>Cargando detalle...</Text>
+        </View>
+      ) : null}
+
+      {!loading && errorMessage ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogErrorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      {!loading && !errorMessage && detail?.product ? (
+        <View style={styles.detailCard}>
+          <Image
+            source={{ uri: detail.product.imageUrl }}
+            style={styles.detailImage}
+          />
+          <Text style={styles.detailTitle}>{detail.product.name}</Text>
+          <Text style={styles.catalogProductPrice}>
+            {formatPrice(
+              detail.product.price.amount,
+              detail.product.price.currency || "CLP",
+            )}
+          </Text>
+          <Text style={styles.detailDescription}>
+            {detail.product.description || detail.product.shortDescription}
+          </Text>
+
+          <Text style={styles.userLabel}>Categoria</Text>
+          <Text style={styles.userValue}>{detail.product.category.name}</Text>
+
+          <Text style={styles.userLabel}>Vendedor</Text>
+          <Text style={styles.userValue}>{detail.product.vendor.name}</Text>
+
+          <Text style={styles.userLabel}>Ciudad</Text>
+          <Text style={styles.userValue}>{detail.product.vendor.city || "-"}</Text>
+
+          <Text style={styles.userLabel}>Disponibilidad</Text>
+          <Text style={styles.userValue}>
+            {detail.product.availability.inStock
+              ? `${detail.product.availability.stock} unidades`
+              : "Sin stock"}
+          </Text>
+
+          <Text style={styles.userLabel}>Opciones de compra</Text>
+          {(detail.product.purchaseOptions || []).map((option) => (
+            <Text key={option} style={styles.detailBullet}>
+              - {option}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {!loading && !errorMessage ? (
+        <View style={styles.relatedContainer}>
+          <Text style={styles.relatedTitle}>Te puede interesar</Text>
+          {(detail?.relatedProducts || []).length === 0 ? (
+            <Text style={styles.catalogMuted}>No hay relacionados por ahora.</Text>
+          ) : (
+            (detail?.relatedProducts || []).map((item) => (
+              <CatalogProductCard
+                key={item.id}
+                product={item}
+                onPress={() => onOpenProduct(item.id)}
+              />
+            ))
+          )}
+        </View>
+      ) : null}
+
+      <Pressable style={styles.linkButton} onPress={onBack}>
+        <Text style={styles.linkText}>Volver al catalogo</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
 
 const ChangePasswordScreen = ({ session, onBack }) => {
   const [currentPassword, setCurrentPassword] = useState("");
@@ -975,11 +1481,18 @@ export default function App() {
   const [screen, setScreen] = useState("home");
   const [session, setSession] = useState(null);
   const [prefillEmail, setPrefillEmail] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState(null);
 
   const goLogin = () => setScreen("login");
   const goRegister = () => setScreen("register");
   const goHome = () => setScreen("home");
   const goDashboard = () => setScreen("dashboard");
+  const goCatalog = () => setScreen("catalog");
+
+  const openCatalogProduct = (productId) => {
+    setSelectedProductId(productId);
+    setScreen("catalogDetail");
+  };
 
   const onRegistered = (email) => {
     setPrefillEmail(email || "");
@@ -1001,6 +1514,7 @@ export default function App() {
     } catch (_error) {
     } finally {
       setSession(null);
+      setSelectedProductId(null);
       setPrefillEmail("");
       setScreen("home");
     }
@@ -1034,6 +1548,7 @@ export default function App() {
           onGoChangePassword={() => setScreen("changePassword")}
           onGoProfile={() => setScreen("profile")}
           onGoPreferences={() => setScreen("preferences")}
+          onGoCatalog={goCatalog}
         />
       ) : null}
 
@@ -1054,6 +1569,23 @@ export default function App() {
           session={session}
           onBack={goDashboard}
           onUpdateSession={setSession}
+        />
+      ) : null}
+
+      {screen === "catalog" ? (
+        <CatalogScreen
+          session={session}
+          onBack={goDashboard}
+          onOpenProduct={openCatalogProduct}
+        />
+      ) : null}
+
+      {screen === "catalogDetail" ? (
+        <CatalogDetailScreen
+          session={session}
+          productId={selectedProductId}
+          onBack={goCatalog}
+          onOpenProduct={openCatalogProduct}
         />
       ) : null}
 
@@ -1140,8 +1672,16 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   heroTruck: {
-    fontSize: 36,
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: 1.6,
     marginBottom: 8,
+  },
+  catalogContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 24,
+    paddingTop: 28,
+    paddingBottom: 40,
   },
   formContainer: {
     flexGrow: 1,
@@ -1230,6 +1770,32 @@ const styles = StyleSheet.create({
   optionButtonTextActive: {
     color: "#90fff9",
   },
+  filterRowWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 10,
+  },
+  filterPill: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: "#143042",
+  },
+  filterPillActive: {
+    borderColor: "#20b2aa",
+    backgroundColor: "#0f3f4f",
+  },
+  filterPillText: {
+    color: "#d5e7f1",
+    fontWeight: "700",
+    fontSize: 13,
+  },
+  filterPillTextActive: {
+    color: "#90fff9",
+  },
   primaryButton: {
     backgroundColor: "#20b2aa",
     borderRadius: 14,
@@ -1284,6 +1850,142 @@ const styles = StyleSheet.create({
   userValue: {
     color: "#f9fbfd",
     fontSize: 16,
+    marginBottom: 8,
+  },
+  suggestionsCard: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 12,
+    backgroundColor: "#10293a",
+    marginTop: 4,
+    marginBottom: 10,
+    overflow: "hidden",
+  },
+  suggestionItem: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#1f4256",
+  },
+  suggestionText: {
+    color: "#d8ebf6",
+    fontWeight: "600",
+  },
+  catalogCounter: {
+    color: "#a9c6d6",
+    fontSize: 13,
+    marginBottom: 12,
+  },
+  catalogStatusBox: {
+    paddingVertical: 14,
+    alignItems: "center",
+    gap: 10,
+  },
+  catalogMuted: {
+    color: "#9dbbca",
+    fontSize: 14,
+    marginTop: 6,
+    marginBottom: 8,
+  },
+  catalogErrorText: {
+    color: "#ffb6b6",
+    textAlign: "center",
+    marginBottom: 10,
+  },
+  catalogCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+  },
+  catalogImage: {
+    width: "100%",
+    height: 150,
+    borderRadius: 12,
+    backgroundColor: "#1c3c4f",
+    marginBottom: 10,
+  },
+  catalogImageFallback: {
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  catalogProductName: {
+    color: "#f6fbff",
+    fontSize: 18,
+    fontWeight: "800",
+  },
+  catalogProductDescription: {
+    marginTop: 6,
+    color: "#c9deea",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  catalogProductMeta: {
+    marginTop: 8,
+    color: "#9cc0d4",
+    fontSize: 13,
+  },
+  catalogProductPrice: {
+    marginTop: 8,
+    color: "#6df0d5",
+    fontSize: 20,
+    fontWeight: "800",
+  },
+  catalogProductStock: {
+    marginTop: 2,
+    color: "#b6d7e8",
+    fontSize: 13,
+  },
+  paginationRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 4,
+  },
+  paginationButton: {
+    flex: 1,
+  },
+  detailCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 14,
+  },
+  detailImage: {
+    width: "100%",
+    height: 210,
+    borderRadius: 14,
+    marginBottom: 12,
+    backgroundColor: "#1c3c4f",
+  },
+  detailTitle: {
+    color: "#f6fbff",
+    fontSize: 24,
+    fontWeight: "800",
+    lineHeight: 30,
+  },
+  detailDescription: {
+    marginTop: 10,
+    color: "#c9deea",
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: 10,
+  },
+  detailBullet: {
+    color: "#cde6f4",
+    fontSize: 14,
+    marginTop: 2,
+  },
+  relatedContainer: {
+    marginBottom: 10,
+  },
+  relatedTitle: {
+    color: "#f6fbff",
+    fontSize: 20,
+    fontWeight: "800",
     marginBottom: 8,
   },
   apiHint: {

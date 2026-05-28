@@ -16,6 +16,7 @@
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push --skip-generate",
     "prisma:sync": "npm run prisma:push && npm run prisma:generate",
+    "db:seed": "node ./scripts/seed-catalog.mjs",
     "prisma:migrate": "prisma migrate dev",
     "test": "echo \"Error: no test specified\" && exit 1"
   },

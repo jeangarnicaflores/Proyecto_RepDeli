@@ -1,6 +1,6 @@
 # RepDeli Backend (Expo + Prisma + SQLite)
 
-Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion) y `ACC-03` (cerrar sesion), pensado para consumo desde Expo.
+Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `ACC-03` (cerrar sesion) y `CAT-01` (catalogo de productos y busqueda), pensado para consumo desde Expo.
 
 ## Stack
 
@@ -32,9 +32,11 @@ Ahora puedes ejecutar backend + Expo en una sola terminal con un solo comando.
 # en la raiz del repo
 npm install
 npm run prisma:sync
+npm run db:seed
 ```
 
 `prisma:sync` ejecuta `prisma:push` + `prisma:generate`.
+`db:seed` carga el catalogo inicial (50 productos).
 
 ### 2) Levantar todo en una sola terminal (backend + Expo)
 
@@ -67,7 +69,8 @@ npm run dev:expo
 1. Abre la app y entra a `Registrarse`.
 2. Crea una cuenta.
 3. Vuelve e inicia sesion con el mismo correo y contrasena.
-4. Prueba `Cerrar sesion`.
+4. En dashboard entra a `Catalogo de productos (CAT-01)` y prueba busqueda/filtros/detalle.
+5. Prueba `Cerrar sesion`.
 
 ### 5) Errores comunes
 
@@ -116,6 +119,24 @@ Base URL: `http://localhost:<PORT>/api/v1`
 - `POST /auth/login`
 - `POST /auth/logout`
 
+## Endpoints de catalogo (CAT-01)
+
+Base URL: `http://localhost:<PORT>/api/v1`
+
+- `GET /catalog/products`
+- `GET /catalog/products/:productId`
+- `GET /catalog/suggestions`
+
+### Query params de `GET /catalog/products`
+
+- `page` (default `1`)
+- `limit` (default `20`, max `50`)
+- `q` (texto de busqueda)
+- `category` (slug de categoria)
+- `vendor` (slug de vendedor)
+- `featured` (`true` o `false`)
+- `available` (`true` para solo stock > 0)
+
 ## Notas para Expo
 
 - Respuesta estandar: `{ ok, data }` o `{ ok, error }`.
@@ -124,6 +145,6 @@ Base URL: `http://localhost:<PORT>/api/v1`
 
 ## Expo frontend incluido
 
-Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login y cierre de sesion conectados a la API.
+Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login, cierre de sesion y modulo de catalogo CAT-01 conectado a la API.
 
 La app detecta automaticamente la IP host de Expo para conectarse al backend.
