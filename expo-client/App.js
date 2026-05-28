@@ -1,5 +1,6 @@
 import * as ImagePicker from "expo-image-picker";
 import { StatusBar } from "expo-status-bar";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -161,22 +162,42 @@ const TextField = ({
   onChangeText,
   placeholder,
   secureTextEntry = false,
+  allowToggleVisibility = false,
   keyboardType = "default",
-}) => (
-  <View style={styles.field}>
-    <Text style={styles.label}>{label}</Text>
-    <TextInput
-      style={styles.input}
-      value={value}
-      onChangeText={onChangeText}
-      placeholder={placeholder}
-      placeholderTextColor="#6f8798"
-      secureTextEntry={secureTextEntry}
-      keyboardType={keyboardType}
-      autoCapitalize="none"
-    />
-  </View>
-);
+}) => {
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
+  const isSecure = secureTextEntry && !isPasswordVisible;
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.inputRow}>
+        <TextInput
+          style={styles.inputControl}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor="#6f8798"
+          secureTextEntry={isSecure}
+          keyboardType={keyboardType}
+          autoCapitalize="none"
+        />
+        {secureTextEntry && allowToggleVisibility ? (
+          <Pressable
+            style={styles.inputToggleButton}
+            onPress={() => setIsPasswordVisible((prev) => !prev)}
+          >
+            <MaterialCommunityIcons
+              name={isPasswordVisible ? "eye-off-outline" : "eye-outline"}
+              size={22}
+              color="#9fe3d8"
+            />
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+};
 
 const OptionButton = ({ label, active, onPress }) => (
   <Pressable
@@ -374,6 +395,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         onChangeText={setPassword}
         placeholder="********"
         secureTextEntry
+        allowToggleVisibility
       />
       <TextField
         label="Confirmar contrasena"
@@ -381,6 +403,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         onChangeText={setConfirmPassword}
         placeholder="********"
         secureTextEntry
+        allowToggleVisibility
       />
 
       <Pressable
@@ -452,6 +475,7 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
         onChangeText={setPassword}
         placeholder="********"
         secureTextEntry
+        allowToggleVisibility
       />
 
       <Pressable
@@ -481,7 +505,7 @@ const DashboardScreen = ({
   onGoPreferences,
   onGoCatalog,
 }) => (
-  <ScrollView contentContainerStyle={styles.formContainer}>
+  <ScrollView contentContainerStyle={[styles.formContainer, styles.scrollContentSafeBottom]}>
     <Text style={styles.formTitle}>Sesion activa</Text>
     <Text style={styles.formSubtitle}>Conectado correctamente con la API.</Text>
 
@@ -525,7 +549,7 @@ const DashboardScreen = ({
     </Pressable>
 
     <Pressable style={styles.primaryButton} onPress={onGoCatalog}>
-      <Text style={styles.primaryButtonText}>Catalogo de productos (CAT-01)</Text>
+      <Text style={styles.primaryButtonText}>Catalogo de productos</Text>
     </Pressable>
 
     <Pressable style={styles.secondaryButton} onPress={onLogout}>
@@ -543,6 +567,66 @@ const FilterPill = ({ label, active, onPress }) => (
       {label}
     </Text>
   </Pressable>
+);
+
+const FormSelectField = ({
+  label,
+  selectedLabel,
+  open,
+  onToggle,
+  options,
+  selectedValue,
+  onSelect,
+  allLabel,
+}) => (
+  <View style={styles.field}>
+    <Text style={styles.label}>{label}</Text>
+    <Pressable style={styles.selector} onPress={onToggle}>
+      <Text style={styles.selectorText}>{selectedLabel}</Text>
+      <Text style={styles.selectorHint}>{open ? "Cerrar" : "Seleccionar"}</Text>
+    </Pressable>
+
+    {open ? (
+      <View style={styles.selectOptionsCard}>
+        <Pressable
+          style={[
+            styles.selectOptionItem,
+            selectedValue === "" && styles.selectOptionItemActive,
+          ]}
+          onPress={() => onSelect("")}
+        >
+          <Text
+            style={[
+              styles.selectOptionText,
+              selectedValue === "" && styles.selectOptionTextActive,
+            ]}
+          >
+            {allLabel}
+          </Text>
+        </Pressable>
+
+        {options.map((option) => (
+          <Pressable
+            key={option.id}
+            style={[
+              styles.selectOptionItem,
+              selectedValue === option.slug && styles.selectOptionItemActive,
+            ]}
+            onPress={() => onSelect(option.slug)}
+          >
+            <Text
+              style={[
+                styles.selectOptionText,
+                selectedValue === option.slug && styles.selectOptionTextActive,
+              ]}
+            >
+              {option.name}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
+    ) : null}
+  </View>
 );
 
 const CatalogProductCard = ({ product, onPress }) => (
@@ -595,6 +679,8 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [categorySelectorOpen, setCategorySelectorOpen] = useState(false);
+  const [vendorSelectorOpen, setVendorSelectorOpen] = useState(false);
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -699,11 +785,13 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
 
   const applyCategory = (slug) => {
     setSelectedCategory(slug);
+    setCategorySelectorOpen(false);
     setPage(1);
   };
 
   const applyVendor = (slug) => {
     setSelectedVendor(slug);
+    setVendorSelectorOpen(false);
     setPage(1);
   };
 
@@ -734,12 +822,25 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
     setPage((current) => current + 1);
   };
 
+  const selectedCategoryLabel =
+    selectedCategory === ""
+      ? "Todas"
+      : catalogData.filters.categories.find(
+          (category) => category.slug === selectedCategory,
+        )?.name || "Seleccionar";
+
+  const selectedVendorLabel =
+    selectedVendor === ""
+      ? "Todos"
+      : catalogData.filters.vendors.find((vendor) => vendor.slug === selectedVendor)
+          ?.name || "Seleccionar";
+
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.catalogContainer}
+      contentContainerStyle={[styles.catalogContainer, styles.scrollContentSafeBottom]}
     >
-      <Text style={styles.formTitle}>Catalogo CAT-01</Text>
+      <Text style={styles.formTitle}>Catalogo de productos</Text>
       <Text style={styles.formSubtitle}>
         Explora productos, busca por texto y filtra por categoria o vendedor.
       </Text>
@@ -773,39 +874,33 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
         </View>
       ) : null}
 
-      <Text style={styles.label}>Categoria</Text>
-      <View style={styles.filterRowWrap}>
-        <FilterPill
-          label="Todas"
-          active={selectedCategory === ""}
-          onPress={() => applyCategory("")}
-        />
-        {(catalogData.filters?.categories || []).map((category) => (
-          <FilterPill
-            key={category.id}
-            label={category.name}
-            active={selectedCategory === category.slug}
-            onPress={() => applyCategory(category.slug)}
-          />
-        ))}
-      </View>
+      <FormSelectField
+        label="Categoria"
+        selectedLabel={selectedCategoryLabel}
+        open={categorySelectorOpen}
+        onToggle={() => {
+          setCategorySelectorOpen((prev) => !prev);
+          setVendorSelectorOpen(false);
+        }}
+        options={catalogData.filters?.categories || []}
+        selectedValue={selectedCategory}
+        onSelect={applyCategory}
+        allLabel="Todas"
+      />
 
-      <Text style={styles.label}>Vendedor</Text>
-      <View style={styles.filterRowWrap}>
-        <FilterPill
-          label="Todos"
-          active={selectedVendor === ""}
-          onPress={() => applyVendor("")}
-        />
-        {(catalogData.filters?.vendors || []).map((vendor) => (
-          <FilterPill
-            key={vendor.id}
-            label={vendor.name}
-            active={selectedVendor === vendor.slug}
-            onPress={() => applyVendor(vendor.slug)}
-          />
-        ))}
-      </View>
+      <FormSelectField
+        label="Vendedor"
+        selectedLabel={selectedVendorLabel}
+        open={vendorSelectorOpen}
+        onToggle={() => {
+          setVendorSelectorOpen((prev) => !prev);
+          setCategorySelectorOpen(false);
+        }}
+        options={catalogData.filters?.vendors || []}
+        selectedValue={selectedVendor}
+        onSelect={applyVendor}
+        allLabel="Todos"
+      />
 
       <View style={styles.filterRowWrap}>
         <FilterPill
@@ -887,8 +982,8 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
         </Pressable>
       </View>
 
-      <Pressable style={styles.linkButton} onPress={onBack}>
-        <Text style={styles.linkText}>Volver al dashboard</Text>
+      <Pressable style={[styles.secondaryButton, styles.backActionButton]} onPress={onBack}>
+        <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
       </Pressable>
     </ScrollView>
   );
@@ -932,7 +1027,7 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
   }, [productId, session?.accessToken]);
 
   return (
-    <ScrollView contentContainerStyle={styles.catalogContainer}>
+    <ScrollView contentContainerStyle={[styles.catalogContainer, styles.scrollContentSafeBottom]}>
       <Text style={styles.formTitle}>Detalle de producto</Text>
 
       {loading ? (
@@ -1007,8 +1102,8 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
         </View>
       ) : null}
 
-      <Pressable style={styles.linkButton} onPress={onBack}>
-        <Text style={styles.linkText}>Volver al catalogo</Text>
+      <Pressable style={[styles.secondaryButton, styles.backActionButton]} onPress={onBack}>
+        <Text style={styles.secondaryButtonText}>Volver al catalogo</Text>
       </Pressable>
     </ScrollView>
   );
@@ -1062,6 +1157,7 @@ const ChangePasswordScreen = ({ session, onBack }) => {
         onChangeText={setCurrentPassword}
         placeholder="********"
         secureTextEntry
+        allowToggleVisibility
       />
 
       <TextField
@@ -1070,6 +1166,7 @@ const ChangePasswordScreen = ({ session, onBack }) => {
         onChangeText={setNewPassword}
         placeholder="********"
         secureTextEntry
+        allowToggleVisibility
       />
 
       <Pressable
@@ -1690,6 +1787,9 @@ const styles = StyleSheet.create({
     paddingBottom: 34,
     justifyContent: "center",
   },
+  scrollContentSafeBottom: {
+    paddingBottom: Platform.OS === "android" ? 110 : 44,
+  },
   formTitle: {
     color: "#f9fbfd",
     fontSize: 32,
@@ -1720,6 +1820,30 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 11,
+  },
+  inputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    backgroundColor: "#143042",
+    borderRadius: 12,
+    overflow: "hidden",
+  },
+  inputControl: {
+    flex: 1,
+    color: "#f9fbfd",
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+  },
+  inputToggleButton: {
+    minWidth: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "stretch",
+    borderLeftWidth: 1,
+    borderLeftColor: "#2d5168",
+    backgroundColor: "#0f2a3b",
   },
   selector: {
     borderWidth: 1,
@@ -1775,6 +1899,31 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 8,
     marginBottom: 10,
+  },
+  selectOptionsCard: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 12,
+    backgroundColor: "#10293a",
+    marginTop: -2,
+    marginBottom: 10,
+    overflow: "hidden",
+  },
+  selectOptionItem: {
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#1f4256",
+  },
+  selectOptionItemActive: {
+    backgroundColor: "#0f3f4f",
+  },
+  selectOptionText: {
+    color: "#d8ebf6",
+    fontWeight: "600",
+  },
+  selectOptionTextActive: {
+    color: "#90fff9",
   },
   filterPill: {
     borderWidth: 1,
@@ -1902,7 +2051,7 @@ const styles = StyleSheet.create({
   },
   catalogImage: {
     width: "100%",
-    height: 150,
+    aspectRatio: 16 / 9,
     borderRadius: 12,
     backgroundColor: "#1c3c4f",
     marginBottom: 10,
@@ -1956,10 +2105,14 @@ const styles = StyleSheet.create({
   },
   detailImage: {
     width: "100%",
-    height: 210,
+    aspectRatio: 16 / 10,
     borderRadius: 14,
     marginBottom: 12,
     backgroundColor: "#1c3c4f",
+  },
+  backActionButton: {
+    marginTop: 10,
+    marginBottom: 8,
   },
   detailTitle: {
     color: "#f6fbff",
