@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
-const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3000";
 const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 3500);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
@@ -137,7 +137,9 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
 
 const toQueryString = (params) =>
   Object.entries(params)
-    .filter(([, value]) => value !== null && value !== undefined && value !== "")
+    .filter(
+      ([, value]) => value !== null && value !== undefined && value !== "",
+    )
     .map(
       ([key, value]) =>
         `${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`,
@@ -505,7 +507,12 @@ const DashboardScreen = ({
   onGoPreferences,
   onGoCatalog,
 }) => (
-  <ScrollView contentContainerStyle={[styles.formContainer, styles.scrollContentSafeBottom]}>
+  <ScrollView
+    contentContainerStyle={[
+      styles.formContainer,
+      styles.scrollContentSafeBottom,
+    ]}
+  >
     <Text style={styles.formTitle}>Sesion activa</Text>
     <Text style={styles.formSubtitle}>Conectado correctamente con la API.</Text>
 
@@ -563,7 +570,9 @@ const FilterPill = ({ label, active, onPress }) => (
     onPress={onPress}
     style={[styles.filterPill, active && styles.filterPillActive]}
   >
-    <Text style={[styles.filterPillText, active && styles.filterPillTextActive]}>
+    <Text
+      style={[styles.filterPillText, active && styles.filterPillTextActive]}
+    >
       {label}
     </Text>
   </Pressable>
@@ -648,7 +657,10 @@ const CatalogProductCard = ({ product, onPress }) => (
       {product?.vendor?.name || "Sin vendedor"}
     </Text>
     <Text style={styles.catalogProductPrice}>
-      {formatPrice(product?.price?.amount || 0, product?.price?.currency || "CLP")}
+      {formatPrice(
+        product?.price?.amount || 0,
+        product?.price?.currency || "CLP",
+      )}
     </Text>
     <Text style={styles.catalogProductStock}>
       {product?.availability?.inStock
@@ -663,6 +675,15 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [selectedVendor, setSelectedVendor] = useState("");
+  const [selectedBrand, setSelectedBrand] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState("");
+  const [selectedProductType, setSelectedProductType] = useState("");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
+  const [searchHistory, setSearchHistory] = useState([]);
+  const [brandSelectorOpen, setBrandSelectorOpen] = useState(false);
+  const [locationSelectorOpen, setLocationSelectorOpen] = useState(false);
+  const [productTypeSelectorOpen, setProductTypeSelectorOpen] = useState(false);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [featuredOnly, setFeaturedOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -674,7 +695,13 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
     total: 0,
     totalPages: 1,
     page: 1,
-    filters: { categories: [], vendors: [] },
+    filters: {
+      categories: [],
+      vendors: [],
+      brands: [],
+      locations: [],
+      productTypes: [],
+    },
   });
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -741,6 +768,11 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
           q: searchQuery,
           category: selectedCategory,
           vendor: selectedVendor,
+          brand: selectedBrand,
+          location: selectedLocation,
+          productType: selectedProductType,
+          minPrice,
+          maxPrice,
           featured: featuredOnly ? true : "",
           available: onlyAvailable ? true : "",
         });
@@ -757,7 +789,13 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
           total: data?.total || 0,
           totalPages: data?.totalPages || 1,
           page: data?.page || 1,
-          filters: data?.filters || { categories: [], vendors: [] },
+          filters: data?.filters || {
+            categories: [],
+            vendors: [],
+            brands: [],
+            locations: [],
+            productTypes: [],
+          },
         });
       } catch (error) {
         if (!mounted) return;
@@ -778,6 +816,11 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
     searchQuery,
     selectedCategory,
     selectedVendor,
+    selectedBrand,
+    selectedLocation,
+    selectedProductType,
+    minPrice,
+    maxPrice,
     featuredOnly,
     onlyAvailable,
     session?.accessToken,
@@ -804,10 +847,24 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
     setOnlyAvailable((previous) => !previous);
     setPage(1);
   };
+  const saveSearchHistory = (text) => {
+    const clean = text.trim();
+
+    if (!clean) return;
+
+    setSearchHistory((current) => {
+      const withoutDuplicate = current.filter(
+        (item) => item.toLowerCase() !== clean.toLowerCase(),
+      );
+
+      return [clean, ...withoutDuplicate].slice(0, 5);
+    });
+  };
 
   const onSuggestionPress = (text) => {
     setSearchInput(text);
     setSearchQuery(text.trim());
+    saveSearchHistory(text);
     setShowSuggestions(false);
     setPage(1);
   };
@@ -832,13 +889,17 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
   const selectedVendorLabel =
     selectedVendor === ""
       ? "Todos"
-      : catalogData.filters.vendors.find((vendor) => vendor.slug === selectedVendor)
-          ?.name || "Seleccionar";
+      : catalogData.filters.vendors.find(
+          (vendor) => vendor.slug === selectedVendor,
+        )?.name || "Seleccionar";
 
   return (
     <ScrollView
       keyboardShouldPersistTaps="handled"
-      contentContainerStyle={[styles.catalogContainer, styles.scrollContentSafeBottom]}
+      contentContainerStyle={[
+        styles.catalogContainer,
+        styles.scrollContentSafeBottom,
+      ]}
     >
       <Text style={styles.formTitle}>Catalogo de productos</Text>
       <Text style={styles.formSubtitle}>
@@ -851,10 +912,32 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
         onChangeText={(text) => {
           setSearchInput(text);
           setPage(1);
-          if (!text.trim()) setShowSuggestions(false);
+
+          if (!text.trim()) {
+            setShowSuggestions(false);
+          }
+
+          if (text.trim().length >= 2) {
+            saveSearchHistory(text);
+          }
         }}
         placeholder="Ej: filtro, bateria, freno"
       />
+
+      {searchHistory.length > 0 ? (
+        <View style={styles.suggestionsCard}>
+          <Text style={styles.catalogMuted}>Historial de busqueda</Text>
+          {searchHistory.map((item) => (
+            <Pressable
+              key={item}
+              style={styles.suggestionItem}
+              onPress={() => onSuggestionPress(item)}
+            >
+              <Text style={styles.suggestionText}>{item}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
       {loadingSuggestions ? (
         <Text style={styles.catalogMuted}>Buscando sugerencias...</Text>
@@ -901,7 +984,90 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
         onSelect={applyVendor}
         allLabel="Todos"
       />
+      <TextField
+        label="Precio minimo"
+        value={minPrice}
+        onChangeText={(text) => {
+          setMinPrice(text);
+          setPage(1);
+        }}
+        placeholder="Ej: 5000"
+        keyboardType="numeric"
+      />
 
+      <TextField
+        label="Precio maximo"
+        value={maxPrice}
+        onChangeText={(text) => {
+          setMaxPrice(text);
+          setPage(1);
+        }}
+        placeholder="Ej: 50000"
+        keyboardType="numeric"
+      />
+
+      <FormSelectField
+        label="Marca"
+        selectedLabel={selectedBrand || "Todas"}
+        open={brandSelectorOpen}
+        onToggle={() => {
+          setBrandSelectorOpen((prev) => !prev);
+          setCategorySelectorOpen(false);
+          setVendorSelectorOpen(false);
+          setLocationSelectorOpen(false);
+          setProductTypeSelectorOpen(false);
+        }}
+        options={catalogData.filters?.brands || []}
+        selectedValue={selectedBrand}
+        onSelect={(value) => {
+          setSelectedBrand(value);
+          setBrandSelectorOpen(false);
+          setPage(1);
+        }}
+        allLabel="Todas"
+      />
+
+      <FormSelectField
+        label="Ubicacion"
+        selectedLabel={selectedLocation || "Todas"}
+        open={locationSelectorOpen}
+        onToggle={() => {
+          setLocationSelectorOpen((prev) => !prev);
+          setCategorySelectorOpen(false);
+          setVendorSelectorOpen(false);
+          setBrandSelectorOpen(false);
+          setProductTypeSelectorOpen(false);
+        }}
+        options={catalogData.filters?.locations || []}
+        selectedValue={selectedLocation}
+        onSelect={(value) => {
+          setSelectedLocation(value);
+          setLocationSelectorOpen(false);
+          setPage(1);
+        }}
+        allLabel="Todas"
+      />
+
+      <FormSelectField
+        label="Tipo de producto"
+        selectedLabel={selectedProductType || "Todos"}
+        open={productTypeSelectorOpen}
+        onToggle={() => {
+          setProductTypeSelectorOpen((prev) => !prev);
+          setCategorySelectorOpen(false);
+          setVendorSelectorOpen(false);
+          setBrandSelectorOpen(false);
+          setLocationSelectorOpen(false);
+        }}
+        options={catalogData.filters?.productTypes || []}
+        selectedValue={selectedProductType}
+        onSelect={(value) => {
+          setSelectedProductType(value);
+          setProductTypeSelectorOpen(false);
+          setPage(1);
+        }}
+        allLabel="Todos"
+      />
       <View style={styles.filterRowWrap}>
         <FilterPill
           label={featuredOnly ? "Destacados: SI" : "Destacados: NO"}
@@ -916,7 +1082,8 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
       </View>
 
       <Text style={styles.catalogCounter}>
-        Resultados: {catalogData.total} (pagina {page} de {catalogData.totalPages})
+        Resultados: {catalogData.total} (pagina {page} de{" "}
+        {catalogData.totalPages})
       </Text>
 
       {loading ? (
@@ -982,7 +1149,10 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
         </Pressable>
       </View>
 
-      <Pressable style={[styles.secondaryButton, styles.backActionButton]} onPress={onBack}>
+      <Pressable
+        style={[styles.secondaryButton, styles.backActionButton]}
+        onPress={onBack}
+      >
         <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
       </Pressable>
     </ScrollView>
@@ -1027,7 +1197,12 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
   }, [productId, session?.accessToken]);
 
   return (
-    <ScrollView contentContainerStyle={[styles.catalogContainer, styles.scrollContentSafeBottom]}>
+    <ScrollView
+      contentContainerStyle={[
+        styles.catalogContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
       <Text style={styles.formTitle}>Detalle de producto</Text>
 
       {loading ? (
@@ -1067,7 +1242,9 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
           <Text style={styles.userValue}>{detail.product.vendor.name}</Text>
 
           <Text style={styles.userLabel}>Ciudad</Text>
-          <Text style={styles.userValue}>{detail.product.vendor.city || "-"}</Text>
+          <Text style={styles.userValue}>
+            {detail.product.vendor.city || "-"}
+          </Text>
 
           <Text style={styles.userLabel}>Disponibilidad</Text>
           <Text style={styles.userValue}>
@@ -1089,7 +1266,9 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
         <View style={styles.relatedContainer}>
           <Text style={styles.relatedTitle}>Te puede interesar</Text>
           {(detail?.relatedProducts || []).length === 0 ? (
-            <Text style={styles.catalogMuted}>No hay relacionados por ahora.</Text>
+            <Text style={styles.catalogMuted}>
+              No hay relacionados por ahora.
+            </Text>
           ) : (
             (detail?.relatedProducts || []).map((item) => (
               <CatalogProductCard
@@ -1102,7 +1281,10 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
         </View>
       ) : null}
 
-      <Pressable style={[styles.secondaryButton, styles.backActionButton]} onPress={onBack}>
+      <Pressable
+        style={[styles.secondaryButton, styles.backActionButton]}
+        onPress={onBack}
+      >
         <Text style={styles.secondaryButtonText}>Volver al catalogo</Text>
       </Pressable>
     </ScrollView>

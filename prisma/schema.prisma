@@ -60,6 +60,9 @@ model Product {
   id               String   @id @default(cuid())
   name             String
   slug             String   @unique
+  brand            String?
+  location         String?
+  productType      String?
   shortDescription String
   description      String
   imageUrl         String
@@ -81,6 +84,9 @@ model Product {
   @@index([vendorId])
   @@index([isActive])
   @@index([isFeatured])
+  @@index([brand])
+  @@index([location])
+  @@index([productType])
 }
 
 model AuthAccount {
