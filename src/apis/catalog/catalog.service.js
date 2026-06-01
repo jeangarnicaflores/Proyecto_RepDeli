@@ -6,6 +6,9 @@ const DEFAULT_CURRENCY = "CLP";
 const toCatalogCard = (product) => ({
   id: product.id,
   name: product.name,
+  brand: product.brand,
+  location: product.location,
+  productType: product.productType,
   imageUrl: product.imageUrl,
   category: {
     id: product.category.id,
@@ -45,6 +48,11 @@ const buildProductWhere = ({
   q,
   categorySlug,
   vendorSlug,
+  brand,
+  location,
+  productType,
+  minPrice,
+  maxPrice,
   featured,
   onlyAvailable,
 }) => {
@@ -60,6 +68,18 @@ const buildProductWhere = ({
     where.vendor = { slug: vendorSlug };
   }
 
+  if (brand) {
+    where.brand = { contains: brand };
+  }
+
+  if (location) {
+    where.location = { contains: location };
+  }
+
+  if (productType) {
+    where.productType = { contains: productType };
+  }
+
   if (featured !== null) {
     where.isFeatured = featured;
   }
@@ -68,34 +88,37 @@ const buildProductWhere = ({
     where.stock = { gt: 0 };
   }
 
+  if (minPrice !== null || maxPrice !== null) {
+    where.price = {};
+
+    if (minPrice !== null) {
+      where.price.gte = minPrice;
+    }
+
+    if (maxPrice !== null) {
+      where.price.lte = maxPrice;
+    }
+  }
+
   if (q) {
     where.OR = [
       { name: { contains: q } },
+      { brand: { contains: q } },
+      { location: { contains: q } },
+      { productType: { contains: q } },
       { shortDescription: { contains: q } },
       { description: { contains: q } },
       { category: { name: { contains: q } } },
       { vendor: { name: { contains: q } } },
+      { vendor: { city: { contains: q } } },
     ];
   }
 
   return where;
 };
 
-export const listCatalogProducts = async (filters) => {
-  const where = buildProductWhere(filters);
-
-  const [total, products, categories, vendors] = await prisma.$transaction([
-    prisma.product.count({ where }),
-    prisma.product.findMany({
-      where,
-      include: {
-        category: true,
-        vendor: true,
-      },
-      orderBy: [{ isFeatured: "desc" }, { updatedAt: "desc" }],
-      skip: filters.skip,
-      take: filters.limit,
-    }),
+const getFilterOptions = async () => {
+  const [categories, vendors, products] = await prisma.$transaction([
     prisma.category.findMany({
       where: {
         products: {
@@ -132,7 +155,75 @@ export const listCatalogProducts = async (filters) => {
         name: "asc",
       },
     }),
+    prisma.product.findMany({
+      where: {
+        isActive: true,
+      },
+      select: {
+        brand: true,
+        location: true,
+        productType: true,
+      },
+    }),
   ]);
+
+  const brands = [
+    ...new Set(products.map((item) => item.brand).filter(Boolean)),
+  ]
+    .sort()
+    .map((name) => ({
+      id: name,
+      name,
+      slug: name,
+    }));
+
+  const locations = [
+    ...new Set(products.map((item) => item.location).filter(Boolean)),
+  ]
+    .sort()
+    .map((name) => ({
+      id: name,
+      name,
+      slug: name,
+    }));
+
+  const productTypes = [
+    ...new Set(products.map((item) => item.productType).filter(Boolean)),
+  ]
+    .sort()
+    .map((name) => ({
+      id: name,
+      name,
+      slug: name,
+    }));
+
+  return {
+    categories,
+    vendors,
+    brands,
+    locations,
+    productTypes,
+  };
+};
+
+export const listCatalogProducts = async (filters) => {
+  const where = buildProductWhere(filters);
+
+  const [total, products] = await prisma.$transaction([
+    prisma.product.count({ where }),
+    prisma.product.findMany({
+      where,
+      include: {
+        category: true,
+        vendor: true,
+      },
+      orderBy: [{ isFeatured: "desc" }, { updatedAt: "desc" }],
+      skip: filters.skip,
+      take: filters.limit,
+    }),
+  ]);
+
+  const filterOptions = await getFilterOptions();
 
   const totalPages = Math.max(Math.ceil(total / filters.limit), 1);
 
@@ -142,10 +233,7 @@ export const listCatalogProducts = async (filters) => {
     total,
     totalPages,
     products: products.map(toCatalogCard),
-    filters: {
-      categories,
-      vendors,
-    },
+    filters: filterOptions,
   };
 };
 
@@ -172,7 +260,9 @@ export const getCatalogProductDetail = async ({ productId }) => {
       OR: [
         { categoryId: product.categoryId },
         { vendorId: product.vendorId },
-      ],
+        product.brand ? { brand: product.brand } : null,
+        product.productType ? { productType: product.productType } : null,
+      ].filter(Boolean),
     },
     include: {
       category: true,
@@ -189,7 +279,10 @@ export const getCatalogProductDetail = async ({ productId }) => {
       sameCategory: item.categoryId === product.categoryId ? 0 : 1,
     }))
     .sort((a, b) => {
-      if (a.sameCategory !== b.sameCategory) return a.sameCategory - b.sameCategory;
+      if (a.sameCategory !== b.sameCategory) {
+        return a.sameCategory - b.sameCategory;
+      }
+
       return a.priceDistance - b.priceDistance;
     })
     .slice(0, 6)
@@ -209,12 +302,21 @@ export const getCatalogSuggestions = async ({ q }) => {
   const results = await prisma.product.findMany({
     where: {
       isActive: true,
-      OR: [{ name: { contains: q } }, { shortDescription: { contains: q } }],
+      OR: [
+        { name: { contains: q } },
+        { brand: { contains: q } },
+        { productType: { contains: q } },
+        { shortDescription: { contains: q } },
+        { category: { name: { contains: q } } },
+        { vendor: { name: { contains: q } } },
+      ],
     },
     select: {
       id: true,
       name: true,
       slug: true,
+      brand: true,
+      productType: true,
     },
     orderBy: {
       updatedAt: "desc",
@@ -229,6 +331,8 @@ export const getCatalogSuggestions = async ({ q }) => {
       id: item.id,
       slug: item.slug,
       text: item.name,
+      brand: item.brand,
+      productType: item.productType,
     })),
   };
 };

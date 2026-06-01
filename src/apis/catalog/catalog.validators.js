@@ -39,6 +39,18 @@ const toBoundedInt = ({
   return numeric;
 };
 
+const toOptionalPrice = (value, errorCode, errorMessage) => {
+  if (value === undefined || value === null || value === "") return null;
+
+  const numeric = Number(value);
+
+  if (!Number.isInteger(numeric) || numeric < 0) {
+    throw new HttpError(400, errorMessage, errorCode);
+  }
+
+  return numeric;
+};
+
 const normalizeFeatured = (value) => {
   if (value === undefined || value === null || value === "") return null;
 
@@ -71,11 +83,35 @@ export const validateCatalogListQuery = (query) => {
     errorMessage: "El limite debe ser un numero entero entre 1 y 50.",
   });
 
+  const minPrice = toOptionalPrice(
+    query?.minPrice,
+    "INVALID_MIN_PRICE",
+    "El precio minimo debe ser un numero entero mayor o igual a 0.",
+  );
+
+  const maxPrice = toOptionalPrice(
+    query?.maxPrice,
+    "INVALID_MAX_PRICE",
+    "El precio maximo debe ser un numero entero mayor o igual a 0.",
+  );
+
+  if (minPrice !== null && maxPrice !== null && minPrice > maxPrice) {
+    throw new HttpError(
+      400,
+      "El precio minimo no puede ser mayor que el precio maximo.",
+      "INVALID_PRICE_RANGE",
+    );
+  }
+
   const q = asOptionalText(query?.q);
   const categorySlug = normalizeSlug(query?.category);
   const vendorSlug = normalizeSlug(query?.vendor);
+  const brand = asOptionalText(query?.brand);
+  const location = asOptionalText(query?.location);
+  const productType = asOptionalText(query?.productType);
   const featured = normalizeFeatured(query?.featured);
-  const onlyAvailable = query?.available === true || query?.available === "true";
+  const onlyAvailable =
+    query?.available === true || query?.available === "true";
 
   return {
     q,
@@ -84,6 +120,11 @@ export const validateCatalogListQuery = (query) => {
     skip: (page - 1) * limit,
     categorySlug,
     vendorSlug,
+    brand,
+    location,
+    productType,
+    minPrice,
+    maxPrice,
     featured,
     onlyAvailable,
   };
