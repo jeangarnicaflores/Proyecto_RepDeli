@@ -7,10 +7,16 @@
   "type": "module",
   "main": "app.js",
   "scripts": {
-    "dev": "nodemon ./src/app.js",
+    "predev": "npm run prisma:sync",
+    "dev": "node ./scripts/dev.mjs",
+    "dev:stop": "node ./scripts/stop-dev.mjs",
+    "dev:api": "nodemon ./src/app.js",
+    "dev:expo": "npm --prefix expo-client run start",
     "start": "node ./src/app.js",
     "prisma:generate": "prisma generate",
-    "prisma:push": "prisma db push",
+    "prisma:push": "prisma db push --skip-generate",
+    "prisma:sync": "npm run prisma:push && npm run prisma:generate",
+    "db:seed": "node ./scripts/seed-catalog.mjs",
     "prisma:migrate": "prisma migrate dev",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
