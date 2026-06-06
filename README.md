@@ -18,8 +18,11 @@ PORT=3000
 NODE_ENV=development
 EMAIL_TOKEN_TTL_MINUTES=30
 LOGIN_MAX_FAILED_ATTEMPTS=5
-LOGIN_LOCK_MINUTES=5<<>>
+LOGIN_LOCK_MINUTES=5
 SESSION_TTL_HOURS=24
+# Secreto usado para firmar o cifrar sesiones/tokens internos.
+# Conviene reemplazarlo por un valor largo, unico y privado en produccion.
+SESSION_SECRET="cambia-este-secreto-por-uno-largo-y-unico-32-chars-min"
 ```
 
 ## Uso para correr el programa
