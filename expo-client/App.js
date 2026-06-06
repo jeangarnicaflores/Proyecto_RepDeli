@@ -529,13 +529,17 @@ const DashboardScreen = ({
   onGoPreferences,
   onGoCatalog,
 }) => (
-  <ScrollView
-    contentContainerStyle={[
-      styles.formContainer,
-      styles.scrollContentSafeBottom,
-    ]}
-  >
-    <Text style={styles.formTitle}>Sesion activa</Text>
+  <ScrollView contentContainerStyle={[styles.formContainer, styles.scrollContentSafeBottom]}>
+    <View style={styles.dashboardHeader}>
+      <Text style={styles.formTitle}>Sesion activa</Text>
+      <Pressable
+        style={styles.dashboardIconButton}
+        onPress={onGoPreferences}
+        hitSlop={10}
+      >
+        <MaterialCommunityIcons name="cog" size={30} color="#9fe3d8" />
+      </Pressable>
+    </View>
 
     <View style={styles.userCard}>
       {session?.user?.photoUrl ? (
@@ -570,10 +574,6 @@ const DashboardScreen = ({
 
     <Pressable style={styles.primaryButton} onPress={onGoProfile}>
       <Text style={styles.primaryButtonText}>Configurar perfil</Text>
-    </Pressable>
-
-    <Pressable style={styles.primaryButton} onPress={onGoPreferences}>
-      <Text style={styles.primaryButtonText}>Preferencias</Text>
     </Pressable>
 
     <Pressable style={styles.primaryButton} onPress={onGoCatalog}>
@@ -2021,6 +2021,18 @@ const styles = StyleSheet.create({
   backIconSpacer: {
     width: 36,
     height: 36,
+  },
+  dashboardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
+  dashboardIconButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
   formSubtitle: {
     marginTop: 10,
