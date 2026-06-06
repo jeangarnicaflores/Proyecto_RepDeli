@@ -56,6 +56,16 @@ const resolveApiBaseUrl = () => {
 
 const API_BASE_URL = resolveApiBaseUrl();
 
+const createAppError = (message, code) => {
+  const error = new Error(message);
+
+  if (code) {
+    error.code = code;
+  }
+
+  return error;
+};
+
 const fetchWithTimeout = async (url, options, timeoutMs = API_TIMEOUT_MS) => {
   const controller =
     typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -106,15 +116,15 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
       error?.message === "REQUEST_TIMEOUT" ||
       error?.name === "AbortError"
     ) {
-      throw new Error(
-        `NETWORK_TIMEOUT: La API no respondio en ${
-          API_TIMEOUT_MS / 1000
-        } segundos.`,
+      throw createAppError(
+        `La API no respondio en ${API_TIMEOUT_MS / 1000} segundos.`,
+        "NETWORK_TIMEOUT",
       );
     }
 
-    throw new Error(
-      `NETWORK_ERROR: No se pudo conectar con la API en ${API_BASE_URL}.`,
+    throw createAppError(
+      `No se pudo conectar con la API en ${API_BASE_URL}.`,
+      "NETWORK_ERROR",
     );
   }
 
@@ -129,7 +139,7 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
   if (!response.ok) {
     const code = payload?.error?.code || "UNKNOWN_ERROR";
     const message = payload?.error?.message || "Error de conexion con API.";
-    throw new Error(`${code}: ${message}`);
+    throw createAppError(message, code);
   }
 
   return payload?.data || payload;
@@ -214,12 +224,12 @@ const OptionButton = ({ label, active, onPress }) => (
   </Pressable>
 );
 
-const UserSelector = ({ value, onSelect }) => {
+const UserSelector = ({ value, onSelect, label = "Usuario" }) => {
   const [open, setOpen] = useState(false);
 
   return (
     <View style={styles.field}>
-      <Text style={styles.label}>Usuario</Text>
+      <Text style={styles.label}>{label}</Text>
       <Pressable
         style={styles.selector}
         onPress={() => setOpen((prev) => !prev)}
@@ -251,6 +261,21 @@ const UserSelector = ({ value, onSelect }) => {
     </View>
   );
 };
+
+const AuthHeader = ({ title, onBack }) => (
+  <View style={styles.authHeader}>
+    <Pressable
+      onPress={onBack}
+      style={styles.backIconButton}
+      hitSlop={10}
+    >
+      <MaterialCommunityIcons name="arrow-left" size={28} color="#f9fbfd" />
+    </Pressable>
+
+    <Text style={styles.authHeaderTitle}>{title}</Text>
+    <View style={styles.backIconSpacer} />
+  </View>
+);
 
 const HomeScreen = ({ onGoLogin, onGoRegister }) => {
   const fadeIn = useRef(new Animated.Value(0)).current;
@@ -365,10 +390,11 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
 
   return (
     <ScrollView contentContainerStyle={styles.formContainer}>
-      <Text style={styles.formTitle}>Crear cuenta</Text>
+      <AuthHeader title="Crear cuenta" onBack={onBack} />
       <Text style={styles.formSubtitle}>
         Completa tus datos para registrarte en RepDeli.
       </Text>
+      <Text style={styles.requiredHint}>* Campos obligatorios</Text>
 
       <TextField
         label="Nombre"
@@ -377,7 +403,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         placeholder="Tu nombre"
       />
       <TextField
-        label="Correo"
+        label="Correo *"
         value={email}
         onChangeText={setEmail}
         placeholder="correo@dominio.com"
@@ -390,9 +416,13 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         placeholder="+569..."
         keyboardType="phone-pad"
       />
-      <UserSelector value={userType} onSelect={setUserType} />
+      <UserSelector
+        label="Usuario"
+        value={userType}
+        onSelect={setUserType}
+      />
       <TextField
-        label="Contrasena"
+        label="Contrasena *"
         value={password}
         onChangeText={setPassword}
         placeholder="********"
@@ -400,7 +430,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         allowToggleVisibility
       />
       <TextField
-        label="Confirmar contrasena"
+        label="Confirmar contrasena *"
         value={confirmPassword}
         onChangeText={setConfirmPassword}
         placeholder="********"
@@ -418,10 +448,6 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         ) : (
           <Text style={styles.primaryButtonText}>Registrar</Text>
         )}
-      </Pressable>
-
-      <Pressable onPress={onBack} style={styles.linkButton}>
-        <Text style={styles.linkText}>Volver al inicio</Text>
       </Pressable>
     </ScrollView>
   );
@@ -461,7 +487,7 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
 
   return (
     <ScrollView contentContainerStyle={styles.formContainer}>
-      <Text style={styles.formTitle}>Iniciar sesion</Text>
+      <AuthHeader title="Iniciar sesion" onBack={onBack} />
       <Text style={styles.formSubtitle}>Ingresa con tu cuenta de RepDeli.</Text>
 
       <TextField
@@ -491,10 +517,6 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
           <Text style={styles.primaryButtonText}>Entrar</Text>
         )}
       </Pressable>
-
-      <Pressable onPress={onBack} style={styles.linkButton}>
-        <Text style={styles.linkText}>Volver al inicio</Text>
-      </Pressable>
     </ScrollView>
   );
 };
@@ -514,7 +536,6 @@ const DashboardScreen = ({
     ]}
   >
     <Text style={styles.formTitle}>Sesion activa</Text>
-    <Text style={styles.formSubtitle}>Conectado correctamente con la API.</Text>
 
     <View style={styles.userCard}>
       {session?.user?.photoUrl ? (
@@ -1978,12 +1999,42 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     lineHeight: 38,
   },
+  authHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  backIconButton: {
+    width: 36,
+    height: 36,
+    alignItems: "flex-start",
+    justifyContent: "center",
+  },
+  authHeaderTitle: {
+    flex: 1,
+    color: "#f9fbfd",
+    fontSize: 32,
+    fontWeight: "800",
+    lineHeight: 38,
+    textAlign: "center",
+  },
+  backIconSpacer: {
+    width: 36,
+    height: 36,
+  },
   formSubtitle: {
     marginTop: 10,
     marginBottom: 20,
     color: "#c5d4df",
     fontSize: 15,
     lineHeight: 22,
+  },
+  requiredHint: {
+    marginTop: -8,
+    marginBottom: 12,
+    color: "#9fe3d8",
+    fontSize: 13,
+    fontWeight: "700",
   },
   field: {
     marginBottom: 10,
