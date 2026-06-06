@@ -1660,9 +1660,10 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
 
   return (
     <ScrollView contentContainerStyle={styles.formContainer}>
-      <Text style={styles.formTitle}>
-        {language === "es" ? "Preferencias" : "Preferences"}
-      </Text>
+      <AuthHeader
+        title={language === "es" ? "Preferencias" : "Preferences"}
+        onBack={onBack}
+      />
 
       <Text style={styles.formSubtitle}>
         {language === "es"
@@ -1768,10 +1769,6 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
         ) : (
           <Text style={styles.primaryButtonText}>Guardar preferencias</Text>
         )}
-      </Pressable>
-
-      <Pressable onPress={onBack} style={styles.linkButton}>
-        <Text style={styles.linkText}>Volver</Text>
       </Pressable>
     </ScrollView>
   );
