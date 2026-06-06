@@ -14,7 +14,9 @@ Archivo `.env` en la raiz:
 
 ```env
 DATABASE_URL="file:C:/Users/Mayisus/Documents/GitHub/Proyecto_RepDeli/RepDeli.base"
-PORT=3000
+PORT=3001
+EXPO_PUBLIC_API_PORT=3001
+EXPO_PUBLIC_API_TIMEOUT_MS=10000
 NODE_ENV=development
 EMAIL_TOKEN_TTL_MINUTES=30
 LOGIN_MAX_FAILED_ATTEMPTS=5

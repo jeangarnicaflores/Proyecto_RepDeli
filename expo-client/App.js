@@ -19,8 +19,8 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
-const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3000";
-const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 3500);
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
+const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 10000);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
 const getNotificationsModule = () => {
