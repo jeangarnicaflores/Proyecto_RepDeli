@@ -168,6 +168,27 @@ const formatPrice = (amount, currency = "CLP") => {
   }
 };
 
+const getProductStock = (product) =>
+  Number(product?.availability?.stock ?? product?.stock ?? 0);
+
+const isProductAvailable = (product) =>
+  Boolean(product?.availability?.inStock ?? getProductStock(product) > 0);
+
+const normalizeCartProduct = (product) => ({
+  id: product?.id,
+  name: product?.name || product?.text || "Producto",
+  imageUrl: product?.imageUrl || "",
+  priceAmount: Number(product?.price?.amount ?? product?.price ?? 0),
+  currency: product?.price?.currency || product?.currency || "CLP",
+  stock: getProductStock(product),
+  shortDescription: product?.shortDescription || "",
+  categoryName: product?.category?.name || "",
+  vendorName: product?.vendor?.name || "",
+});
+
+const getCartItemCount = (items) =>
+  items.reduce((total, item) => total + item.quantity, 0);
+
 const TextField = ({
   label,
   value,
@@ -528,8 +549,12 @@ const DashboardScreen = ({
   onGoProfile,
   onGoPreferences,
   onGoCatalog,
+  onGoCart,
+  cartCount,
 }) => (
-  <ScrollView contentContainerStyle={[styles.formContainer, styles.scrollContentSafeBottom]}>
+  <ScrollView
+    contentContainerStyle={[styles.formContainer, styles.scrollContentSafeBottom]}
+  >
     <View style={styles.dashboardHeader}>
       <Text style={styles.formTitle}>Sesion activa</Text>
       <Pressable
@@ -578,6 +603,17 @@ const DashboardScreen = ({
 
     <Pressable style={styles.primaryButton} onPress={onGoCatalog}>
       <Text style={styles.primaryButtonText}>Catalogo de productos</Text>
+    </Pressable>
+
+    <Pressable style={styles.secondaryButton} onPress={onGoCart}>
+      <View style={styles.buttonContentRow}>
+        <MaterialCommunityIcons
+          name="cart-outline"
+          size={20}
+          color="#e7f7f4"
+        />
+        <Text style={styles.secondaryButtonText}>Carrito ({cartCount})</Text>
+      </View>
     </Pressable>
 
     <Pressable style={styles.secondaryButton} onPress={onLogout}>
@@ -659,39 +695,98 @@ const FormSelectField = ({
   </View>
 );
 
-const CatalogProductCard = ({ product, onPress }) => (
-  <Pressable style={styles.catalogCard} onPress={onPress}>
-    {product?.imageUrl ? (
-      <Image source={{ uri: product.imageUrl }} style={styles.catalogImage} />
-    ) : (
-      <View style={[styles.catalogImage, styles.catalogImageFallback]}>
-        <Text style={styles.catalogMuted}>Sin imagen</Text>
-      </View>
-    )}
-
-    <Text style={styles.catalogProductName}>{product?.name || "-"}</Text>
-    <Text style={styles.catalogProductDescription}>
-      {product?.shortDescription || "Sin descripcion"}
-    </Text>
-    <Text style={styles.catalogProductMeta}>
-      {product?.category?.name || "Sin categoria"} |{" "}
-      {product?.vendor?.name || "Sin vendedor"}
-    </Text>
-    <Text style={styles.catalogProductPrice}>
-      {formatPrice(
-        product?.price?.amount || 0,
-        product?.price?.currency || "CLP",
-      )}
-    </Text>
-    <Text style={styles.catalogProductStock}>
-      {product?.availability?.inStock
-        ? `Stock disponible: ${product?.availability?.stock || 0}`
-        : "Sin stock"}
-    </Text>
+const CartShortcut = ({ count, onPress }) => (
+  <Pressable style={styles.cartShortcut} onPress={onPress}>
+    <MaterialCommunityIcons name="cart-outline" size={22} color="#90fff9" />
+    <Text style={styles.cartShortcutText}>Carrito</Text>
+    <View style={styles.cartBadge}>
+      <Text style={styles.cartBadgeText}>{count}</Text>
+    </View>
   </Pressable>
 );
 
-const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
+const CatalogProductCard = ({
+  product,
+  onPress,
+  onAddToCart,
+  cartQuantity = 0,
+}) => {
+  const canAdd = isProductAvailable(product);
+
+  return (
+    <View style={styles.catalogCard}>
+      <Pressable style={styles.catalogCardPressable} onPress={onPress}>
+        {product?.imageUrl ? (
+          <Image
+            source={{ uri: product.imageUrl }}
+            style={styles.catalogImage}
+          />
+        ) : (
+          <View style={[styles.catalogImage, styles.catalogImageFallback]}>
+            <Text style={styles.catalogMuted}>Sin imagen</Text>
+          </View>
+        )}
+
+        <Text style={styles.catalogProductName}>{product?.name || "-"}</Text>
+        <Text style={styles.catalogProductDescription}>
+          {product?.shortDescription || "Sin descripcion"}
+        </Text>
+        <Text style={styles.catalogProductMeta}>
+          {product?.category?.name || "Sin categoria"} |{" "}
+          {product?.vendor?.name || "Sin vendedor"}
+        </Text>
+        <Text style={styles.catalogProductPrice}>
+          {formatPrice(
+            product?.price?.amount || 0,
+            product?.price?.currency || "CLP",
+          )}
+        </Text>
+        <Text style={styles.catalogProductStock}>
+          {canAdd
+            ? `Stock disponible: ${getProductStock(product)}`
+            : "Sin stock"}
+        </Text>
+      </Pressable>
+
+      {onAddToCart ? (
+        <View style={styles.catalogCardActions}>
+          {cartQuantity > 0 ? (
+            <Text style={styles.cartInlineStatus}>
+              En carrito: {cartQuantity}
+            </Text>
+          ) : null}
+          <Pressable
+            style={[
+              styles.cartAddButton,
+              !canAdd && styles.buttonDisabled,
+            ]}
+            onPress={() => onAddToCart(product)}
+            disabled={!canAdd}
+          >
+            <MaterialCommunityIcons
+              name="cart-plus"
+              size={18}
+              color="#0b1f29"
+            />
+            <Text style={styles.cartAddButtonText}>
+              {canAdd ? "Agregar" : "Sin stock"}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+    </View>
+  );
+};
+
+const CatalogScreen = ({
+  session,
+  onBack,
+  onOpenProduct,
+  onAddToCart,
+  getCartQuantity,
+  cartCount,
+  onOpenCart,
+}) => {
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("");
@@ -922,10 +1017,16 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
         styles.scrollContentSafeBottom,
       ]}
     >
-      <Text style={styles.formTitle}>Catalogo de productos</Text>
-      <Text style={styles.formSubtitle}>
-        Explora productos, busca por texto y filtra por categoria o vendedor.
-      </Text>
+      <View style={styles.catalogHeaderRow}>
+        <View style={styles.catalogHeaderCopy}>
+          <Text style={styles.formTitle}>Catalogo de productos</Text>
+          <Text style={styles.formSubtitle}>
+            Explora productos, busca por texto y filtra por categoria o
+            vendedor.
+          </Text>
+        </View>
+        <CartShortcut count={cartCount} onPress={onOpenCart} />
+      </View>
 
       <TextField
         label="Buscar producto"
@@ -967,13 +1068,39 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
       {showSuggestions && suggestions.length > 0 ? (
         <View style={styles.suggestionsCard}>
           {suggestions.map((suggestion) => (
-            <Pressable
-              key={suggestion.id}
-              style={styles.suggestionItem}
-              onPress={() => onSuggestionPress(suggestion.text)}
-            >
-              <Text style={styles.suggestionText}>{suggestion.text}</Text>
-            </Pressable>
+            <View key={suggestion.id} style={styles.suggestionRow}>
+              <Pressable
+                style={styles.suggestionItemMain}
+                onPress={() => onSuggestionPress(suggestion.text)}
+              >
+                <Text style={styles.suggestionText}>{suggestion.text}</Text>
+                {suggestion.product ? (
+                  <Text style={styles.suggestionMeta}>
+                    {formatPrice(
+                      suggestion.product.price?.amount || 0,
+                      suggestion.product.price?.currency || "CLP",
+                    )}
+                  </Text>
+                ) : null}
+              </Pressable>
+              {suggestion.product ? (
+                <Pressable
+                  style={[
+                    styles.suggestionCartButton,
+                    !isProductAvailable(suggestion.product) &&
+                      styles.buttonDisabled,
+                  ]}
+                  onPress={() => onAddToCart(suggestion.product)}
+                  disabled={!isProductAvailable(suggestion.product)}
+                >
+                  <MaterialCommunityIcons
+                    name="cart-plus"
+                    size={18}
+                    color="#0b1f29"
+                  />
+                </Pressable>
+              ) : null}
+            </View>
           ))}
         </View>
       ) : null}
@@ -1137,6 +1264,8 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
             <CatalogProductCard
               key={product.id}
               product={product}
+              onAddToCart={onAddToCart}
+              cartQuantity={getCartQuantity(product.id)}
               onPress={() => {
                 setShowSuggestions(false);
                 onOpenProduct(product.id);
@@ -1180,7 +1309,16 @@ const CatalogScreen = ({ session, onBack, onOpenProduct }) => {
   );
 };
 
-const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
+const CatalogDetailScreen = ({
+  session,
+  productId,
+  onBack,
+  onOpenProduct,
+  onAddToCart,
+  getCartQuantity,
+  cartCount,
+  onOpenCart,
+}) => {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const [detail, setDetail] = useState(null);
@@ -1224,7 +1362,12 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
         styles.scrollContentSafeBottom,
       ]}
     >
-      <Text style={styles.formTitle}>Detalle de producto</Text>
+      <View style={styles.catalogHeaderRow}>
+        <Text style={[styles.formTitle, styles.catalogHeaderTitle]}>
+          Detalle de producto
+        </Text>
+        <CartShortcut count={cartCount} onPress={onOpenCart} />
+      </View>
 
       {loading ? (
         <View style={styles.catalogStatusBox}>
@@ -1280,6 +1423,34 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
               - {option}
             </Text>
           ))}
+
+          {getCartQuantity(detail.product.id) > 0 ? (
+            <Text style={styles.cartInlineStatus}>
+              En carrito: {getCartQuantity(detail.product.id)}
+            </Text>
+          ) : null}
+
+          <Pressable
+            style={[
+              styles.primaryButton,
+              !isProductAvailable(detail.product) && styles.buttonDisabled,
+            ]}
+            onPress={() => onAddToCart(detail.product)}
+            disabled={!isProductAvailable(detail.product)}
+          >
+            <View style={styles.buttonContentRow}>
+              <MaterialCommunityIcons
+                name="cart-plus"
+                size={20}
+                color="#0b1f29"
+              />
+              <Text style={styles.primaryButtonText}>
+                {isProductAvailable(detail.product)
+                  ? "Agregar al carrito"
+                  : "Sin stock"}
+              </Text>
+            </View>
+          </Pressable>
         </View>
       ) : null}
 
@@ -1295,6 +1466,8 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
               <CatalogProductCard
                 key={item.id}
                 product={item}
+                onAddToCart={onAddToCart}
+                cartQuantity={getCartQuantity(item.id)}
                 onPress={() => onOpenProduct(item.id)}
               />
             ))
@@ -1307,6 +1480,137 @@ const CatalogDetailScreen = ({ session, productId, onBack, onOpenProduct }) => {
         onPress={onBack}
       >
         <Text style={styles.secondaryButtonText}>Volver al catalogo</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
+
+const CartScreen = ({
+  cartItems,
+  onBack,
+  onUpdateQuantity,
+  onRemoveItem,
+  onClearCart,
+}) => {
+  const cartTotal = cartItems.reduce(
+    (total, item) => total + item.priceAmount * item.quantity,
+    0,
+  );
+  const currency = cartItems[0]?.currency || "CLP";
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.catalogContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <Text style={styles.formTitle}>Carrito</Text>
+      <Text style={styles.formSubtitle}>
+        Revisa productos, cantidades y total antes de continuar.
+      </Text>
+
+      {cartItems.length === 0 ? (
+        <View style={styles.catalogStatusBox}>
+          <MaterialCommunityIcons
+            name="cart-outline"
+            size={42}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>Tu carrito esta vacio.</Text>
+        </View>
+      ) : null}
+
+      {cartItems.map((item) => {
+        const atMinQuantity = item.quantity <= 1;
+        const atMaxStock = item.quantity >= item.stock;
+
+        return (
+          <View key={item.id} style={styles.cartItemCard}>
+            {item.imageUrl ? (
+              <Image source={{ uri: item.imageUrl }} style={styles.cartImage} />
+            ) : (
+              <View style={[styles.cartImage, styles.catalogImageFallback]}>
+                <Text style={styles.catalogMuted}>Sin imagen</Text>
+              </View>
+            )}
+
+            <View style={styles.cartItemBody}>
+              <Text style={styles.cartItemName}>{item.name}</Text>
+              <Text style={styles.catalogProductPrice}>
+                {formatPrice(item.priceAmount, item.currency)}
+              </Text>
+              <Text style={styles.catalogProductStock}>
+                Stock disponible: {item.stock}
+              </Text>
+              <Text style={styles.cartSubtotal}>
+                Subtotal:{" "}
+                {formatPrice(item.priceAmount * item.quantity, item.currency)}
+              </Text>
+
+              <View style={styles.cartQuantityRow}>
+                <Pressable
+                  style={[
+                    styles.quantityButton,
+                    atMinQuantity && styles.buttonDisabled,
+                  ]}
+                  onPress={() => onUpdateQuantity(item.id, item.quantity - 1)}
+                  disabled={atMinQuantity}
+                >
+                  <MaterialCommunityIcons
+                    name="minus"
+                    size={18}
+                    color="#f9fbfd"
+                  />
+                </Pressable>
+                <Text style={styles.quantityText}>{item.quantity}</Text>
+                <Pressable
+                  style={[
+                    styles.quantityButton,
+                    atMaxStock && styles.buttonDisabled,
+                  ]}
+                  onPress={() => onUpdateQuantity(item.id, item.quantity + 1)}
+                  disabled={atMaxStock}
+                >
+                  <MaterialCommunityIcons
+                    name="plus"
+                    size={18}
+                    color="#f9fbfd"
+                  />
+                </Pressable>
+                <Pressable
+                  style={styles.cartRemoveButton}
+                  onPress={() => onRemoveItem(item.id)}
+                >
+                  <MaterialCommunityIcons
+                    name="trash-can-outline"
+                    size={19}
+                    color="#ffb6b6"
+                  />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        );
+      })}
+
+      {cartItems.length > 0 ? (
+        <View style={styles.cartTotalBox}>
+          <Text style={styles.cartTotalLabel}>Total</Text>
+          <Text style={styles.cartTotalValue}>
+            {formatPrice(cartTotal, currency)}
+          </Text>
+          <Pressable style={styles.secondaryButton} onPress={onClearCart}>
+            <Text style={styles.secondaryButtonText}>Vaciar carrito</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <Pressable
+        style={[styles.secondaryButton, styles.backActionButton]}
+        onPress={onBack}
+      >
+        <Text style={styles.secondaryButtonText}>Volver</Text>
       </Pressable>
     </ScrollView>
   );
@@ -1779,6 +2083,10 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [prefillEmail, setPrefillEmail] = useState("");
   const [selectedProductId, setSelectedProductId] = useState(null);
+  const [cartItems, setCartItems] = useState([]);
+  const [cartReturnScreen, setCartReturnScreen] = useState("dashboard");
+
+  const cartCount = useMemo(() => getCartItemCount(cartItems), [cartItems]);
 
   const goLogin = () => setScreen("login");
   const goRegister = () => setScreen("register");
@@ -1786,9 +2094,118 @@ export default function App() {
   const goDashboard = () => setScreen("dashboard");
   const goCatalog = () => setScreen("catalog");
 
+  const openCart = (returnScreen = "dashboard") => {
+    setCartReturnScreen(returnScreen);
+    setScreen("cart");
+  };
+
+  const goBackFromCart = () => setScreen(cartReturnScreen || "dashboard");
+
   const openCatalogProduct = (productId) => {
     setSelectedProductId(productId);
     setScreen("catalogDetail");
+  };
+
+  const getCartQuantity = (productId) =>
+    cartItems.find((item) => item.id === productId)?.quantity || 0;
+
+  const addProductToCart = (product) => {
+    const normalizedProduct = normalizeCartProduct(product);
+    const availableStock = Math.max(0, normalizedProduct.stock);
+
+    if (!normalizedProduct.id) {
+      Alert.alert("Producto no valido", "No se pudo agregar este producto.");
+      return;
+    }
+
+    if (availableStock <= 0) {
+      Alert.alert("Sin stock", "No se pueden agregar productos sin stock.");
+      return;
+    }
+
+    const existingItem = cartItems.find(
+      (item) => item.id === normalizedProduct.id,
+    );
+
+    if (existingItem) {
+      if (existingItem.quantity >= availableStock) {
+        Alert.alert(
+          "Stock alcanzado",
+          "Ya agregaste todas las unidades disponibles.",
+        );
+        return;
+      }
+
+      Alert.alert(
+        "Producto en carrito",
+        "Este producto ya esta en el carrito. Deseas aumentar la cantidad?",
+        [
+          { text: "No", style: "cancel" },
+          {
+            text: "Aumentar",
+            onPress: () => {
+              setCartItems((currentItems) =>
+                currentItems.map((item) =>
+                  item.id === normalizedProduct.id
+                    ? {
+                        ...item,
+                        ...normalizedProduct,
+                        stock: availableStock,
+                        quantity: Math.min(item.quantity + 1, availableStock),
+                      }
+                    : item,
+                ),
+              );
+            },
+          },
+        ],
+      );
+      return;
+    }
+
+    setCartItems((currentItems) => [
+      {
+        ...normalizedProduct,
+        stock: availableStock,
+        quantity: 1,
+      },
+      ...currentItems,
+    ]);
+    Alert.alert(
+      "Producto agregado",
+      `${normalizedProduct.name} se agrego al carrito.`,
+    );
+  };
+
+  const updateCartQuantity = (productId, nextQuantity) => {
+    setCartItems((currentItems) =>
+      currentItems.map((item) => {
+        if (item.id !== productId) return item;
+
+        const maxQuantity = Math.max(1, item.stock);
+        const quantity = Math.max(1, Math.min(nextQuantity, maxQuantity));
+        return { ...item, quantity };
+      }),
+    );
+  };
+
+  const removeCartItem = (productId) => {
+    setCartItems((currentItems) =>
+      currentItems.filter((item) => item.id !== productId),
+    );
+  };
+
+  const clearCart = () => {
+    if (cartItems.length === 0) return;
+
+    Alert.alert("Vaciar carrito", "Deseas quitar todos los productos?", [
+      { text: "Cancelar", style: "cancel" },
+      {
+        text: "Vaciar",
+        style: "destructive",
+        onPress: () => setCartItems([]),
+      },
+    ]);
   };
 
   const onRegistered = (email) => {
@@ -1812,6 +2229,8 @@ export default function App() {
     } finally {
       setSession(null);
       setSelectedProductId(null);
+      setCartItems([]);
+      setCartReturnScreen("dashboard");
       setPrefillEmail("");
       setScreen("home");
     }
@@ -1846,6 +2265,8 @@ export default function App() {
           onGoProfile={() => setScreen("profile")}
           onGoPreferences={() => setScreen("preferences")}
           onGoCatalog={goCatalog}
+          onGoCart={() => openCart("dashboard")}
+          cartCount={cartCount}
         />
       ) : null}
 
@@ -1874,6 +2295,10 @@ export default function App() {
           session={session}
           onBack={goDashboard}
           onOpenProduct={openCatalogProduct}
+          onAddToCart={addProductToCart}
+          getCartQuantity={getCartQuantity}
+          cartCount={cartCount}
+          onOpenCart={() => openCart("catalog")}
         />
       ) : null}
 
@@ -1883,6 +2308,20 @@ export default function App() {
           productId={selectedProductId}
           onBack={goCatalog}
           onOpenProduct={openCatalogProduct}
+          onAddToCart={addProductToCart}
+          getCartQuantity={getCartQuantity}
+          cartCount={cartCount}
+          onOpenCart={() => openCart("catalogDetail")}
+        />
+      ) : null}
+
+      {screen === "cart" ? (
+        <CartScreen
+          cartItems={cartItems}
+          onBack={goBackFromCart}
+          onUpdateQuantity={updateCartQuantity}
+          onRemoveItem={removeCartItem}
+          onClearCart={clearCart}
         />
       ) : null}
 
@@ -1996,6 +2435,19 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     lineHeight: 38,
   },
+  catalogHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 6,
+  },
+  catalogHeaderCopy: {
+    flex: 1,
+  },
+  catalogHeaderTitle: {
+    flex: 1,
+  },
   authHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -2030,6 +2482,39 @@ const styles = StyleSheet.create({
     height: 40,
     alignItems: "center",
     justifyContent: "center",
+  },
+  cartShortcut: {
+    minWidth: 96,
+    minHeight: 42,
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 12,
+    backgroundColor: "#10293a",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  cartShortcutText: {
+    color: "#d8ebf6",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  cartBadge: {
+    minWidth: 22,
+    height: 22,
+    borderRadius: 11,
+    paddingHorizontal: 6,
+    backgroundColor: "#20b2aa",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cartBadgeText: {
+    color: "#0b1f29",
+    fontSize: 12,
+    fontWeight: "900",
   },
   formSubtitle: {
     marginTop: 10,
@@ -2213,6 +2698,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
   },
+  buttonContentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
   buttonDisabled: {
     opacity: 0.45,
   },
@@ -2258,9 +2749,33 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: "#1f4256",
   },
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    borderBottomWidth: 1,
+    borderBottomColor: "#1f4256",
+  },
+  suggestionItemMain: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    justifyContent: "center",
+  },
   suggestionText: {
     color: "#d8ebf6",
     fontWeight: "600",
+  },
+  suggestionMeta: {
+    color: "#6df0d5",
+    fontSize: 12,
+    fontWeight: "800",
+    marginTop: 2,
+  },
+  suggestionCartButton: {
+    width: 48,
+    backgroundColor: "#20b2aa",
+    alignItems: "center",
+    justifyContent: "center",
   },
   catalogCounter: {
     color: "#a9c6d6",
@@ -2290,6 +2805,16 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 12,
     marginBottom: 12,
+  },
+  catalogCardPressable: {
+    width: "100%",
+  },
+  catalogCardActions: {
+    marginTop: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
   },
   catalogImage: {
     width: "100%",
@@ -2328,6 +2853,26 @@ const styles = StyleSheet.create({
     marginTop: 2,
     color: "#b6d7e8",
     fontSize: 13,
+  },
+  cartInlineStatus: {
+    color: "#9fe3d8",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  cartAddButton: {
+    minHeight: 40,
+    borderRadius: 12,
+    backgroundColor: "#20b2aa",
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+  },
+  cartAddButtonText: {
+    color: "#0b1f29",
+    fontSize: 14,
+    fontWeight: "900",
   },
   paginationRow: {
     flexDirection: "row",
@@ -2382,6 +2927,92 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "800",
     marginBottom: 8,
+  },
+  cartItemCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+    flexDirection: "row",
+    gap: 12,
+  },
+  cartImage: {
+    width: 92,
+    height: 92,
+    borderRadius: 12,
+    backgroundColor: "#1c3c4f",
+  },
+  cartItemBody: {
+    flex: 1,
+  },
+  cartItemName: {
+    color: "#f6fbff",
+    fontSize: 17,
+    fontWeight: "800",
+    lineHeight: 22,
+  },
+  cartSubtotal: {
+    color: "#d8ebf6",
+    fontSize: 14,
+    fontWeight: "800",
+    marginTop: 6,
+  },
+  cartQuantityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 10,
+  },
+  quantityButton: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#143042",
+  },
+  quantityText: {
+    minWidth: 28,
+    color: "#f9fbfd",
+    fontSize: 16,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  cartRemoveButton: {
+    width: 36,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#7f3f4c",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#3c1f2a",
+  },
+  cartTotalBox: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    backgroundColor: "#10293a",
+    borderRadius: 16,
+    padding: 14,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  cartTotalLabel: {
+    color: "#9cc0d4",
+    fontSize: 13,
+    fontWeight: "800",
+    textTransform: "uppercase",
+  },
+  cartTotalValue: {
+    color: "#6df0d5",
+    fontSize: 28,
+    fontWeight: "900",
+    marginTop: 4,
+    marginBottom: 12,
   },
   apiHint: {
     position: "absolute",

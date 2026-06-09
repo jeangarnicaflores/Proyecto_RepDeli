@@ -311,12 +311,9 @@ export const getCatalogSuggestions = async ({ q }) => {
         { vendor: { name: { contains: q } } },
       ],
     },
-    select: {
-      id: true,
-      name: true,
-      slug: true,
-      brand: true,
-      productType: true,
+    include: {
+      category: true,
+      vendor: true,
     },
     orderBy: {
       updatedAt: "desc",
@@ -333,6 +330,7 @@ export const getCatalogSuggestions = async ({ q }) => {
       text: item.name,
       brand: item.brand,
       productType: item.productType,
+      product: toCatalogCard(item),
     })),
   };
 };

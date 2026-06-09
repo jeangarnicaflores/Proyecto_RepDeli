@@ -1,6 +1,12 @@
 import { execSync, spawnSync } from "node:child_process";
+import dotenv from "dotenv";
 
-const DEV_PORTS = [3001, 8081, 8082, 8083, 19000, 19001];
+dotenv.config();
+
+const API_PORT = Number(
+  process.env.PORT || process.env.EXPO_PUBLIC_API_PORT || 3001,
+);
+const DEV_PORTS = [API_PORT];
 
 const toListeningPidsByPort = (netstatOutput, ports) => {
   const wanted = new Set(ports.map(String));
