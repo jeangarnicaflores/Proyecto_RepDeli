@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
-const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3000";
 const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 10000);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
@@ -285,11 +285,7 @@ const UserSelector = ({ value, onSelect, label = "Usuario" }) => {
 
 const AuthHeader = ({ title, onBack }) => (
   <View style={styles.authHeader}>
-    <Pressable
-      onPress={onBack}
-      style={styles.backIconButton}
-      hitSlop={10}
-    >
+    <Pressable onPress={onBack} style={styles.backIconButton} hitSlop={10}>
       <MaterialCommunityIcons name="arrow-left" size={28} color="#f9fbfd" />
     </Pressable>
 
@@ -437,11 +433,7 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
         placeholder="+569..."
         keyboardType="phone-pad"
       />
-      <UserSelector
-        label="Usuario"
-        value={userType}
-        onSelect={setUserType}
-      />
+      <UserSelector label="Usuario" value={userType} onSelect={setUserType} />
       <TextField
         label="Contrasena *"
         value={password}
@@ -546,7 +538,6 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
     </ScrollView>
   );
 };
-
 const DashboardScreen = ({
   session,
   onLogout,
@@ -554,11 +545,15 @@ const DashboardScreen = ({
   onGoProfile,
   onGoPreferences,
   onGoCatalog,
+  onGoFavorites,
   onGoCart,
   cartCount,
 }) => (
   <ScrollView
-    contentContainerStyle={[styles.formContainer, styles.scrollContentSafeBottom]}
+    contentContainerStyle={[
+      styles.formContainer,
+      styles.scrollContentSafeBottom,
+    ]}
   >
     <View style={styles.dashboardHeader}>
       <Text style={styles.formTitle}>Sesion activa</Text>
@@ -609,14 +604,13 @@ const DashboardScreen = ({
     <Pressable style={styles.primaryButton} onPress={onGoCatalog}>
       <Text style={styles.primaryButtonText}>Catalogo de productos</Text>
     </Pressable>
+    <Pressable style={styles.primaryButton} onPress={onGoFavorites}>
+      <Text style={styles.primaryButtonText}>Favoritos</Text>
+    </Pressable>
 
     <Pressable style={styles.secondaryButton} onPress={onGoCart}>
       <View style={styles.buttonContentRow}>
-        <MaterialCommunityIcons
-          name="cart-outline"
-          size={20}
-          color="#e7f7f4"
-        />
+        <MaterialCommunityIcons name="cart-outline" size={20} color="#e7f7f4" />
         <Text style={styles.secondaryButtonText}>Carrito ({cartCount})</Text>
       </View>
     </Pressable>
@@ -762,12 +756,27 @@ const CatalogProductCard = ({
   product,
   onPress,
   onAddToCart,
+  onToggleFavorite,
+  isFavorite = false,
   cartQuantity = 0,
 }) => {
   const canAdd = isProductAvailable(product);
 
   return (
     <View style={styles.catalogCard}>
+      {onToggleFavorite ? (
+        <Pressable
+          style={styles.favoriteButton}
+          onPress={() => onToggleFavorite(product)}
+        >
+          <MaterialCommunityIcons
+            name={isFavorite ? "heart" : "heart-outline"}
+            size={28}
+            color={isFavorite ? "#ff6b8a" : "#9fe3d8"}
+          />
+        </Pressable>
+      ) : null}
+
       <Pressable style={styles.catalogCardPressable} onPress={onPress}>
         {product?.imageUrl ? (
           <Image
@@ -794,6 +803,7 @@ const CatalogProductCard = ({
             product?.price?.currency || "CLP",
           )}
         </Text>
+
         <Text style={styles.catalogProductStock}>
           {canAdd
             ? `Stock disponible: ${getProductStock(product)}`
@@ -809,10 +819,7 @@ const CatalogProductCard = ({
             </Text>
           ) : null}
           <Pressable
-            style={[
-              styles.cartAddButton,
-              !canAdd && styles.buttonDisabled,
-            ]}
+            style={[styles.cartAddButton, !canAdd && styles.buttonDisabled]}
             onPress={() => onAddToCart(product)}
             disabled={!canAdd}
           >
@@ -836,6 +843,8 @@ const CatalogScreen = ({
   onBack,
   onOpenProduct,
   onAddToCart,
+  onToggleFavorite,
+  favoriteProductIds,
   getCartQuantity,
   cartCount,
   onOpenCart,
@@ -1365,6 +1374,8 @@ const CatalogScreen = ({
               key={product.id}
               product={product}
               onAddToCart={onAddToCart}
+              onToggleFavorite={onToggleFavorite}
+              isFavorite={favoriteProductIds.includes(product.id)}
               cartQuantity={getCartQuantity(product.id)}
               onPress={() => {
                 setShowSuggestions(false);
@@ -1584,6 +1595,60 @@ const CatalogDetailScreen = ({
     </ScrollView>
   );
 };
+const FavoritesScreen = ({
+  favorites,
+  onBack,
+  onOpenProduct,
+  onAddToCart,
+  onToggleFavorite,
+  getCartQuantity,
+}) => (
+  <ScrollView
+    contentContainerStyle={[
+      styles.catalogContainer,
+      styles.scrollContentSafeBottom,
+    ]}
+  >
+    <Text style={styles.formTitle}>Productos favoritos</Text>
+    <Text style={styles.formSubtitle}>
+      Revisa los productos que guardaste para verlos mas tarde.
+    </Text>
+
+    {favorites.length === 0 ? (
+      <View style={styles.catalogStatusBox}>
+        <MaterialCommunityIcons
+          name="heart-outline"
+          size={42}
+          color="#9fe3d8"
+        />
+        <Text style={styles.catalogMuted}>
+          Todavia no tienes productos favoritos.
+        </Text>
+      </View>
+    ) : null}
+
+    {favorites.map((favorite) =>
+      favorite.product ? (
+        <CatalogProductCard
+          key={favorite.id}
+          product={favorite.product}
+          onAddToCart={onAddToCart}
+          onToggleFavorite={onToggleFavorite}
+          isFavorite={true}
+          cartQuantity={getCartQuantity(favorite.product.id)}
+          onPress={() => onOpenProduct(favorite.product.id)}
+        />
+      ) : null,
+    )}
+
+    <Pressable
+      style={[styles.secondaryButton, styles.backActionButton]}
+      onPress={onBack}
+    >
+      <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
+    </Pressable>
+  </ScrollView>
+);
 
 const CartScreen = ({
   cartItems,
@@ -2235,8 +2300,97 @@ export default function App() {
   const [selectedProductId, setSelectedProductId] = useState(null);
   const [cartItems, setCartItems] = useState([]);
   const [cartReturnScreen, setCartReturnScreen] = useState("dashboard");
+  const [favoriteProductIds, setFavoriteProductIds] = useState([]);
+  const [favoriteItems, setFavoriteItems] = useState([]);
 
   const cartCount = useMemo(() => getCartItemCount(cartItems), [cartItems]);
+
+  const loadFavorites = async () => {
+    if (!session?.user?.id) return;
+
+    try {
+      const data = await callApi({
+        endpoint: `/favorites?userId=${session.user.id}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      const favorites = data?.favorites || [];
+
+      setFavoriteItems(favorites);
+      setFavoriteProductIds(
+        favorites.map((item) => item.product?.id).filter(Boolean),
+      );
+    } catch (error) {
+      Alert.alert("Error", "No se pudieron cargar los favoritos.");
+    }
+  };
+
+  const toggleFavorite = async (product) => {
+    if (!session?.user?.id) {
+      Alert.alert(
+        "Sesion requerida",
+        "Debes iniciar sesion para usar favoritos.",
+      );
+      return;
+    }
+
+    const productId = product?.id;
+
+    if (!productId) {
+      Alert.alert("Error", "Producto no valido.");
+      return;
+    }
+
+    const isFavorite = favoriteProductIds.includes(productId);
+
+    try {
+      if (isFavorite) {
+        await callApi({
+          endpoint: "/favorites",
+          method: "DELETE",
+          token: session?.accessToken,
+          body: {
+            userId: session.user.id,
+            productId,
+          },
+        });
+
+        setFavoriteProductIds((current) =>
+          current.filter((id) => id !== productId),
+        );
+
+        setFavoriteItems((current) =>
+          current.filter((item) => item.product?.id !== productId),
+        );
+      } else {
+        const data = await callApi({
+          endpoint: "/favorites",
+          method: "POST",
+          token: session?.accessToken,
+          body: {
+            userId: session.user.id,
+            productId,
+          },
+        });
+
+        setFavoriteProductIds((current) => [
+          ...new Set([...current, productId]),
+        ]);
+
+        if (data?.favorite) {
+          setFavoriteItems((current) => [data.favorite, ...current]);
+        }
+      }
+    } catch (error) {
+      Alert.alert("Error", error.message || "No se pudo actualizar favoritos.");
+    }
+  };
+
+  const goFavorites = async () => {
+    await loadFavorites();
+    setScreen("favorites");
+  };
 
   const goLogin = () => setScreen("login");
   const goRegister = () => setScreen("register");
@@ -2415,6 +2569,7 @@ export default function App() {
           onGoProfile={() => setScreen("profile")}
           onGoPreferences={() => setScreen("preferences")}
           onGoCatalog={goCatalog}
+          onGoFavorites={goFavorites}
           onGoCart={() => openCart("dashboard")}
           cartCount={cartCount}
         />
@@ -2446,6 +2601,8 @@ export default function App() {
           onBack={goDashboard}
           onOpenProduct={openCatalogProduct}
           onAddToCart={addProductToCart}
+          onToggleFavorite={toggleFavorite}
+          favoriteProductIds={favoriteProductIds}
           getCartQuantity={getCartQuantity}
           cartCount={cartCount}
           onOpenCart={() => openCart("catalog")}
@@ -2465,6 +2622,16 @@ export default function App() {
         />
       ) : null}
 
+      {screen === "favorites" ? (
+        <FavoritesScreen
+          favorites={favoriteItems}
+          onBack={goDashboard}
+          onOpenProduct={openCatalogProduct}
+          onAddToCart={addProductToCart}
+          onToggleFavorite={toggleFavorite}
+          getCartQuantity={getCartQuantity}
+        />
+      ) : null}
       {screen === "cart" ? (
         <CartScreen
           cartItems={cartItems}
@@ -2481,6 +2648,20 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  favoriteButton: {
+    position: "absolute",
+    top: 14,
+    right: 14,
+    zIndex: 10,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#102938",
+    borderWidth: 1,
+    borderColor: "#2f9e9a",
+  },
   profileImage: {
     width: 90,
     height: 90,
