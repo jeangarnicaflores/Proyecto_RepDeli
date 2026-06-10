@@ -500,7 +500,12 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
         user: data.user,
       });
     } catch (error) {
-      Alert.alert("Error al iniciar sesion", error.message);
+      const loginErrorMessage =
+        error?.code === "INVALID_CREDENTIALS"
+          ? "Falló el acceso. Verificar nuevamente el nombre de usuario y la contraseña e intentar de nuevo."
+          : error.message;
+
+      Alert.alert("Error al iniciar sesion", loginErrorMessage);
     } finally {
       setLoading(false);
     }
@@ -695,6 +700,54 @@ const FormSelectField = ({
   </View>
 );
 
+const CompactFilterOption = ({ label, active, onPress }) => (
+  <Pressable
+    style={[styles.compactFilterOption, active && styles.compactFilterActive]}
+    onPress={onPress}
+  >
+    <Text
+      style={[
+        styles.compactFilterOptionText,
+        active && styles.compactFilterActiveText,
+      ]}
+      numberOfLines={2}
+    >
+      {label}
+    </Text>
+  </Pressable>
+);
+
+const CompactFilterGroup = ({
+  title,
+  options,
+  selectedValue,
+  onSelect,
+  allLabel,
+}) => (
+  <View style={styles.compactFilterGroup}>
+    <Text style={styles.compactFilterGroupTitle}>{title}</Text>
+    <ScrollView
+      nestedScrollEnabled
+      style={styles.compactFilterOptionsList}
+      showsVerticalScrollIndicator={false}
+    >
+      <CompactFilterOption
+        label={allLabel}
+        active={selectedValue === ""}
+        onPress={() => onSelect("")}
+      />
+      {options.map((option) => (
+        <CompactFilterOption
+          key={option.id}
+          label={option.name}
+          active={selectedValue === option.slug}
+          onPress={() => onSelect(option.slug)}
+        />
+      ))}
+    </ScrollView>
+  </View>
+);
+
 const CartShortcut = ({ count, onPress }) => (
   <Pressable style={styles.cartShortcut} onPress={onPress}>
     <MaterialCommunityIcons name="cart-outline" size={22} color="#90fff9" />
@@ -797,15 +850,13 @@ const CatalogScreen = ({
   const [minPrice, setMinPrice] = useState("");
   const [maxPrice, setMaxPrice] = useState("");
   const [searchHistory, setSearchHistory] = useState([]);
-  const [brandSelectorOpen, setBrandSelectorOpen] = useState(false);
-  const [locationSelectorOpen, setLocationSelectorOpen] = useState(false);
-  const [productTypeSelectorOpen, setProductTypeSelectorOpen] = useState(false);
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [featuredOnly, setFeaturedOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [reloadTick, setReloadTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [catalogData, setCatalogData] = useState({
     products: [],
     total: 0,
@@ -822,8 +873,6 @@ const CatalogScreen = ({
   const [suggestions, setSuggestions] = useState([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
-  const [categorySelectorOpen, setCategorySelectorOpen] = useState(false);
-  const [vendorSelectorOpen, setVendorSelectorOpen] = useState(false);
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -944,13 +993,11 @@ const CatalogScreen = ({
 
   const applyCategory = (slug) => {
     setSelectedCategory(slug);
-    setCategorySelectorOpen(false);
     setPage(1);
   };
 
   const applyVendor = (slug) => {
     setSelectedVendor(slug);
-    setVendorSelectorOpen(false);
     setPage(1);
   };
 
@@ -995,6 +1042,19 @@ const CatalogScreen = ({
     setPage((current) => current + 1);
   };
 
+  const clearFilters = () => {
+    setSelectedCategory("");
+    setSelectedVendor("");
+    setSelectedBrand("");
+    setSelectedLocation("");
+    setSelectedProductType("");
+    setMinPrice("");
+    setMaxPrice("");
+    setFeaturedOnly(false);
+    setOnlyAvailable(false);
+    setPage(1);
+  };
+
   const selectedCategoryLabel =
     selectedCategory === ""
       ? "Todas"
@@ -1008,6 +1068,22 @@ const CatalogScreen = ({
       : catalogData.filters.vendors.find(
           (vendor) => vendor.slug === selectedVendor,
         )?.name || "Seleccionar";
+
+  const selectedBrandLabel = selectedBrand || "Todas";
+  const selectedLocationLabel = selectedLocation || "Todas";
+  const selectedProductTypeLabel = selectedProductType || "Todos";
+  const activeFilterLabels = [
+    selectedCategory ? `Categoria: ${selectedCategoryLabel}` : null,
+    selectedVendor ? `Vendedor: ${selectedVendorLabel}` : null,
+    selectedBrand ? `Marca: ${selectedBrandLabel}` : null,
+    selectedLocation ? `Ubicacion: ${selectedLocationLabel}` : null,
+    selectedProductType ? `Tipo: ${selectedProductTypeLabel}` : null,
+    minPrice ? `Min: ${formatPrice(Number(minPrice) || 0)}` : null,
+    maxPrice ? `Max: ${formatPrice(Number(maxPrice) || 0)}` : null,
+    featuredOnly ? "Destacados" : null,
+    onlyAvailable ? "Con stock" : null,
+  ].filter(Boolean);
+  const activeFilterCount = activeFilterLabels.length;
 
   return (
     <ScrollView
@@ -1105,129 +1181,153 @@ const CatalogScreen = ({
         </View>
       ) : null}
 
-      <FormSelectField
-        label="Categoria"
-        selectedLabel={selectedCategoryLabel}
-        open={categorySelectorOpen}
-        onToggle={() => {
-          setCategorySelectorOpen((prev) => !prev);
-          setVendorSelectorOpen(false);
-        }}
-        options={catalogData.filters?.categories || []}
-        selectedValue={selectedCategory}
-        onSelect={applyCategory}
-        allLabel="Todas"
-      />
+      <View style={styles.catalogFilterToolbar}>
+        <Pressable
+          style={[
+            styles.catalogFilterButton,
+            filtersOpen && styles.catalogFilterButtonActive,
+          ]}
+          onPress={() => setFiltersOpen((current) => !current)}
+        >
+          <MaterialCommunityIcons
+            name="filter-variant"
+            size={20}
+            color={filtersOpen ? "#0b1f29" : "#90fff9"}
+          />
+          <Text
+            style={[
+              styles.catalogFilterButtonText,
+              filtersOpen && styles.catalogFilterButtonTextActive,
+            ]}
+          >
+            Filtros{activeFilterCount ? ` (${activeFilterCount})` : ""}
+          </Text>
+          <MaterialCommunityIcons
+            name={filtersOpen ? "chevron-up" : "chevron-down"}
+            size={20}
+            color={filtersOpen ? "#0b1f29" : "#90fff9"}
+          />
+        </Pressable>
 
-      <FormSelectField
-        label="Vendedor"
-        selectedLabel={selectedVendorLabel}
-        open={vendorSelectorOpen}
-        onToggle={() => {
-          setVendorSelectorOpen((prev) => !prev);
-          setCategorySelectorOpen(false);
-        }}
-        options={catalogData.filters?.vendors || []}
-        selectedValue={selectedVendor}
-        onSelect={applyVendor}
-        allLabel="Todos"
-      />
-      <TextField
-        label="Precio minimo"
-        value={minPrice}
-        onChangeText={(text) => {
-          setMinPrice(text);
-          setPage(1);
-        }}
-        placeholder="Ej: 5000"
-        keyboardType="numeric"
-      />
-
-      <TextField
-        label="Precio maximo"
-        value={maxPrice}
-        onChangeText={(text) => {
-          setMaxPrice(text);
-          setPage(1);
-        }}
-        placeholder="Ej: 50000"
-        keyboardType="numeric"
-      />
-
-      <FormSelectField
-        label="Marca"
-        selectedLabel={selectedBrand || "Todas"}
-        open={brandSelectorOpen}
-        onToggle={() => {
-          setBrandSelectorOpen((prev) => !prev);
-          setCategorySelectorOpen(false);
-          setVendorSelectorOpen(false);
-          setLocationSelectorOpen(false);
-          setProductTypeSelectorOpen(false);
-        }}
-        options={catalogData.filters?.brands || []}
-        selectedValue={selectedBrand}
-        onSelect={(value) => {
-          setSelectedBrand(value);
-          setBrandSelectorOpen(false);
-          setPage(1);
-        }}
-        allLabel="Todas"
-      />
-
-      <FormSelectField
-        label="Ubicacion"
-        selectedLabel={selectedLocation || "Todas"}
-        open={locationSelectorOpen}
-        onToggle={() => {
-          setLocationSelectorOpen((prev) => !prev);
-          setCategorySelectorOpen(false);
-          setVendorSelectorOpen(false);
-          setBrandSelectorOpen(false);
-          setProductTypeSelectorOpen(false);
-        }}
-        options={catalogData.filters?.locations || []}
-        selectedValue={selectedLocation}
-        onSelect={(value) => {
-          setSelectedLocation(value);
-          setLocationSelectorOpen(false);
-          setPage(1);
-        }}
-        allLabel="Todas"
-      />
-
-      <FormSelectField
-        label="Tipo de producto"
-        selectedLabel={selectedProductType || "Todos"}
-        open={productTypeSelectorOpen}
-        onToggle={() => {
-          setProductTypeSelectorOpen((prev) => !prev);
-          setCategorySelectorOpen(false);
-          setVendorSelectorOpen(false);
-          setBrandSelectorOpen(false);
-          setLocationSelectorOpen(false);
-        }}
-        options={catalogData.filters?.productTypes || []}
-        selectedValue={selectedProductType}
-        onSelect={(value) => {
-          setSelectedProductType(value);
-          setProductTypeSelectorOpen(false);
-          setPage(1);
-        }}
-        allLabel="Todos"
-      />
-      <View style={styles.filterRowWrap}>
-        <FilterPill
-          label={featuredOnly ? "Destacados: SI" : "Destacados: NO"}
-          active={featuredOnly}
-          onPress={toggleFeatured}
-        />
-        <FilterPill
-          label={onlyAvailable ? "Con stock: SI" : "Con stock: NO"}
-          active={onlyAvailable}
-          onPress={toggleAvailable}
-        />
+        {activeFilterCount > 0 ? (
+          <Pressable style={styles.clearFiltersButton} onPress={clearFilters}>
+            <Text style={styles.clearFiltersText}>Limpiar</Text>
+          </Pressable>
+        ) : null}
       </View>
+
+      {activeFilterCount > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.activeFiltersContent}
+        >
+          {activeFilterLabels.map((label) => (
+            <View key={label} style={styles.activeFilterChip}>
+              <Text style={styles.activeFilterChipText}>{label}</Text>
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+
+      {filtersOpen ? (
+        <View style={styles.compactFiltersPanel}>
+          <View style={styles.compactFilterToggles}>
+            <FilterPill
+              label={featuredOnly ? "Destacados: SI" : "Destacados"}
+              active={featuredOnly}
+              onPress={toggleFeatured}
+            />
+            <FilterPill
+              label={onlyAvailable ? "Con stock: SI" : "Con stock"}
+              active={onlyAvailable}
+              onPress={toggleAvailable}
+            />
+          </View>
+
+          <View style={styles.compactPriceRow}>
+            <View style={styles.compactPriceField}>
+              <Text style={styles.compactPriceLabel}>Precio minimo</Text>
+              <TextInput
+                style={styles.compactPriceInput}
+                value={minPrice}
+                onChangeText={(text) => {
+                  setMinPrice(text);
+                  setPage(1);
+                }}
+                placeholder="5000"
+                placeholderTextColor="#7d9ab0"
+                keyboardType="numeric"
+              />
+            </View>
+            <View style={styles.compactPriceField}>
+              <Text style={styles.compactPriceLabel}>Precio maximo</Text>
+              <TextInput
+                style={styles.compactPriceInput}
+                value={maxPrice}
+                onChangeText={(text) => {
+                  setMaxPrice(text);
+                  setPage(1);
+                }}
+                placeholder="50000"
+                placeholderTextColor="#7d9ab0"
+                keyboardType="numeric"
+              />
+            </View>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.compactFilterGroupsContent}
+          >
+            <CompactFilterGroup
+              title="Categorias"
+              options={catalogData.filters?.categories || []}
+              selectedValue={selectedCategory}
+              onSelect={applyCategory}
+              allLabel="Todas"
+            />
+            <CompactFilterGroup
+              title="Vendedores"
+              options={catalogData.filters?.vendors || []}
+              selectedValue={selectedVendor}
+              onSelect={applyVendor}
+              allLabel="Todos"
+            />
+            <CompactFilterGroup
+              title="Marcas"
+              options={catalogData.filters?.brands || []}
+              selectedValue={selectedBrand}
+              onSelect={(value) => {
+                setSelectedBrand(value);
+                setPage(1);
+              }}
+              allLabel="Todas"
+            />
+            <CompactFilterGroup
+              title="Ubicacion"
+              options={catalogData.filters?.locations || []}
+              selectedValue={selectedLocation}
+              onSelect={(value) => {
+                setSelectedLocation(value);
+                setPage(1);
+              }}
+              allLabel="Todas"
+            />
+            <CompactFilterGroup
+              title="Tipo"
+              options={catalogData.filters?.productTypes || []}
+              selectedValue={selectedProductType}
+              onSelect={(value) => {
+                setSelectedProductType(value);
+                setPage(1);
+              }}
+              allLabel="Todos"
+            />
+          </ScrollView>
+        </View>
+      ) : null}
 
       <Text style={styles.catalogCounter}>
         Resultados: {catalogData.total} (pagina {page} de{" "}
@@ -1496,7 +1596,40 @@ const CartScreen = ({
     (total, item) => total + item.priceAmount * item.quantity,
     0,
   );
+  const cartItemCount = getCartItemCount(cartItems);
   const currency = cartItems[0]?.currency || "CLP";
+
+  const decreaseQuantity = (item) => {
+    if (item.quantity > 1) {
+      onUpdateQuantity(item.id, item.quantity - 1);
+      return;
+    }
+
+    Alert.alert(
+      "Eliminar producto",
+      `Si bajas la cantidad de ${item.name} a 0, se quitara del carrito.`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Eliminar",
+          style: "destructive",
+          onPress: () => onRemoveItem(item.id),
+        },
+      ],
+    );
+  };
+
+  const increaseQuantity = (item) => {
+    if (item.quantity >= item.stock) {
+      Alert.alert(
+        "Stock maximo",
+        "No hay mas unidades disponibles para este producto.",
+      );
+      return;
+    }
+
+    onUpdateQuantity(item.id, item.quantity + 1);
+  };
 
   return (
     <ScrollView
@@ -1521,8 +1654,20 @@ const CartScreen = ({
         </View>
       ) : null}
 
+      {cartItems.length > 0 ? (
+        <View style={styles.cartSummaryRow}>
+          <View style={styles.cartSummaryCard}>
+            <Text style={styles.cartSummaryLabel}>Productos</Text>
+            <Text style={styles.cartSummaryValue}>{cartItems.length}</Text>
+          </View>
+          <View style={styles.cartSummaryCard}>
+            <Text style={styles.cartSummaryLabel}>Items</Text>
+            <Text style={styles.cartSummaryValue}>{cartItemCount}</Text>
+          </View>
+        </View>
+      ) : null}
+
       {cartItems.map((item) => {
-        const atMinQuantity = item.quantity <= 1;
         const atMaxStock = item.quantity >= item.stock;
 
         return (
@@ -1543,6 +1688,9 @@ const CartScreen = ({
               <Text style={styles.catalogProductStock}>
                 Stock disponible: {item.stock}
               </Text>
+              <Text style={styles.cartQuantityLabel}>
+                Cantidad seleccionada: {item.quantity}
+              </Text>
               <Text style={styles.cartSubtotal}>
                 Subtotal:{" "}
                 {formatPrice(item.priceAmount * item.quantity, item.currency)}
@@ -1550,12 +1698,8 @@ const CartScreen = ({
 
               <View style={styles.cartQuantityRow}>
                 <Pressable
-                  style={[
-                    styles.quantityButton,
-                    atMinQuantity && styles.buttonDisabled,
-                  ]}
-                  onPress={() => onUpdateQuantity(item.id, item.quantity - 1)}
-                  disabled={atMinQuantity}
+                  style={styles.quantityButton}
+                  onPress={() => decreaseQuantity(item)}
                 >
                   <MaterialCommunityIcons
                     name="minus"
@@ -1567,10 +1711,9 @@ const CartScreen = ({
                 <Pressable
                   style={[
                     styles.quantityButton,
-                    atMaxStock && styles.buttonDisabled,
+                    atMaxStock && styles.quantityButtonLimit,
                   ]}
-                  onPress={() => onUpdateQuantity(item.id, item.quantity + 1)}
-                  disabled={atMaxStock}
+                  onPress={() => increaseQuantity(item)}
                 >
                   <MaterialCommunityIcons
                     name="plus"
@@ -1589,6 +1732,11 @@ const CartScreen = ({
                   />
                 </Pressable>
               </View>
+              {atMaxStock ? (
+                <Text style={styles.cartWarningText}>
+                  Stock maximo disponible alcanzado.
+                </Text>
+              ) : null}
             </View>
           </View>
         );
@@ -1596,6 +1744,8 @@ const CartScreen = ({
 
       {cartItems.length > 0 ? (
         <View style={styles.cartTotalBox}>
+          <Text style={styles.cartTotalLabel}>Cantidad total de items</Text>
+          <Text style={styles.cartTotalItems}>{cartItemCount}</Text>
           <Text style={styles.cartTotalLabel}>Total</Text>
           <Text style={styles.cartTotalValue}>
             {formatPrice(cartTotal, currency)}
@@ -2627,6 +2777,150 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 10,
   },
+  catalogFilterToolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 2,
+    marginBottom: 10,
+  },
+  catalogFilterButton: {
+    flex: 1,
+    minHeight: 46,
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 14,
+    backgroundColor: "#10293a",
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  catalogFilterButtonActive: {
+    borderColor: "#20b2aa",
+    backgroundColor: "#20b2aa",
+  },
+  catalogFilterButtonText: {
+    flex: 1,
+    color: "#d8ebf6",
+    fontSize: 15,
+    fontWeight: "900",
+    marginHorizontal: 8,
+  },
+  catalogFilterButtonTextActive: {
+    color: "#0b1f29",
+  },
+  clearFiltersButton: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderColor: "#7f3f4c",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#3c1f2a",
+  },
+  clearFiltersText: {
+    color: "#ffb6b6",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  activeFiltersContent: {
+    gap: 8,
+    paddingBottom: 10,
+  },
+  activeFilterChip: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    backgroundColor: "#0f3f4f",
+  },
+  activeFilterChipText: {
+    color: "#90fff9",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  compactFiltersPanel: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#0f2635",
+    borderRadius: 16,
+    padding: 12,
+    marginBottom: 12,
+  },
+  compactFilterToggles: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 10,
+  },
+  compactPriceRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 12,
+  },
+  compactPriceField: {
+    flex: 1,
+  },
+  compactPriceLabel: {
+    color: "#9cc0d4",
+    fontSize: 12,
+    fontWeight: "800",
+    marginBottom: 5,
+    textTransform: "uppercase",
+  },
+  compactPriceInput: {
+    minHeight: 42,
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    backgroundColor: "#143042",
+    color: "#f9fbfd",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  compactFilterGroupsContent: {
+    gap: 10,
+    paddingRight: 2,
+  },
+  compactFilterGroup: {
+    width: 170,
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 14,
+    padding: 10,
+  },
+  compactFilterGroupTitle: {
+    color: "#f6fbff",
+    fontSize: 14,
+    fontWeight: "900",
+    marginBottom: 8,
+  },
+  compactFilterOptionsList: {
+    maxHeight: 190,
+  },
+  compactFilterOption: {
+    minHeight: 34,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+    marginBottom: 6,
+    backgroundColor: "#143042",
+  },
+  compactFilterActive: {
+    backgroundColor: "#20b2aa",
+  },
+  compactFilterOptionText: {
+    color: "#d8ebf6",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  compactFilterActiveText: {
+    color: "#0b1f29",
+  },
   selectOptionsCard: {
     borderWidth: 1,
     borderColor: "#3f6378",
@@ -2928,6 +3222,31 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginBottom: 8,
   },
+  cartSummaryRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 12,
+  },
+  cartSummaryCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#10293a",
+    borderRadius: 14,
+    padding: 12,
+  },
+  cartSummaryLabel: {
+    color: "#9cc0d4",
+    fontSize: 12,
+    fontWeight: "800",
+    textTransform: "uppercase",
+  },
+  cartSummaryValue: {
+    color: "#f6fbff",
+    fontSize: 24,
+    fontWeight: "900",
+    marginTop: 4,
+  },
   cartItemCard: {
     borderWidth: 1,
     borderColor: "#2f556a",
@@ -2959,6 +3278,12 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginTop: 6,
   },
+  cartQuantityLabel: {
+    color: "#cde6f4",
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 6,
+  },
   cartQuantityRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2974,6 +3299,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#143042",
+  },
+  quantityButtonLimit: {
+    borderColor: "#7f6d3f",
+    backgroundColor: "#3c3320",
   },
   quantityText: {
     minWidth: 28,
@@ -2992,6 +3321,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "#3c1f2a",
   },
+  cartWarningText: {
+    color: "#ffd38a",
+    fontSize: 12,
+    fontWeight: "700",
+    marginTop: 8,
+  },
   cartTotalBox: {
     borderWidth: 1,
     borderColor: "#3f6378",
@@ -3006,6 +3341,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "800",
     textTransform: "uppercase",
+  },
+  cartTotalItems: {
+    color: "#f6fbff",
+    fontSize: 24,
+    fontWeight: "900",
+    marginTop: 4,
+    marginBottom: 12,
   },
   cartTotalValue: {
     color: "#6df0d5",
