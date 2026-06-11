@@ -11,7 +11,7 @@
     "dev": "node ./scripts/dev.mjs",
     "dev:stop": "node ./scripts/stop-dev.mjs",
     "dev:api": "nodemon ./src/app.js",
-    "dev:expo": "npm --prefix expo-client run start",
+    "dev:expo": "node ./scripts/start-expo.mjs",
     "start": "node ./src/app.js",
     "prisma:generate": "prisma generate",
     "prisma:push": "prisma db push --skip-generate",

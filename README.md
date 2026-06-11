@@ -16,6 +16,8 @@ Archivo `.env` en la raiz:
 DATABASE_URL="file:C:/Users/Mayisus/Documents/GitHub/Proyecto_RepDeli/RepDeli.base"
 PORT=3001
 EXPO_PUBLIC_API_PORT=3001
+# Opcional si Expo no logra inferir la IP de tu PC:
+# EXPO_PUBLIC_API_BASE_URL=http://TU_IP_LOCAL:3001/api/v1
 EXPO_PUBLIC_API_TIMEOUT_MS=10000
 NODE_ENV=development
 EMAIL_TOKEN_TTL_MINUTES=30
@@ -80,7 +82,7 @@ npm run dev:expo
 ### 5) Errores comunes
 
 - `EADDRINUSE` en `<PORT>`: ya hay otro backend corriendo en ese puerto. Cierra el proceso anterior.
-- Si falla conexion desde celular fisico, verifica que PC y celular esten en la misma red Wi-Fi.
+- Si falla conexion desde celular fisico, verifica que PC y celular esten en la misma red Wi-Fi. Si usas modo tunnel o la IP no se infiere bien, define `EXPO_PUBLIC_API_BASE_URL=http://TU_IP_LOCAL:3001/api/v1` en `.env`.
 - Si la terminal queda "pegada" o no responde al detener, abre otra terminal en la raiz y ejecuta `npm run dev:stop`.
 
 ## Estructura actual del proyecto

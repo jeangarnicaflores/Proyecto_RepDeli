@@ -19,7 +19,8 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
-const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3000";
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
+const CONFIGURED_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
 const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 10000);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
@@ -35,13 +36,39 @@ const getNotificationsModule = () => {
   }
 };
 
+const normalizeApiBaseUrl = (url) => {
+  const trimmedUrl = String(url || "").trim().replace(/\/+$/, "");
+
+  if (!trimmedUrl) {
+    return "";
+  }
+
+  return trimmedUrl.endsWith("/api/v1") ? trimmedUrl : `${trimmedUrl}/api/v1`;
+};
+
+const getHostFromExpoUri = (uri) => {
+  if (!uri) {
+    return null;
+  }
+
+  return String(uri)
+    .replace(/^[a-z]+:\/\//i, "")
+    .split(/[/:]/)[0];
+};
+
 const resolveApiBaseUrl = () => {
+  const configuredUrl = normalizeApiBaseUrl(CONFIGURED_API_BASE_URL);
+
+  if (configuredUrl) {
+    return configuredUrl;
+  }
+
   const hostUri =
     Constants.expoConfig?.hostUri ||
     Constants.manifest2?.extra?.expoClient?.hostUri ||
     Constants.manifest?.debuggerHost;
 
-  const inferredHost = hostUri ? hostUri.split(":")[0] : null;
+  const inferredHost = getHostFromExpoUri(hostUri);
 
   if (inferredHost) {
     return `http://${inferredHost}:${API_PORT}/api/v1`;
@@ -117,7 +144,9 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
       error?.name === "AbortError"
     ) {
       throw createAppError(
-        `La API no respondio en ${API_TIMEOUT_MS / 1000} segundos.`,
+        `Error 408: Request Timeout — El servidor no respondió dentro del tiempo límite (${
+          API_TIMEOUT_MS / 1000
+        }s). Verifica tu conexión o intenta más tarde.`,
         "NETWORK_TIMEOUT",
       );
     }
@@ -752,6 +781,17 @@ const CartShortcut = ({ count, onPress }) => (
   </Pressable>
 );
 
+const HeaderBackShortcut = ({ onPress }) => (
+  <Pressable
+    style={styles.headerBackShortcut}
+    onPress={onPress}
+    hitSlop={8}
+    accessibilityLabel="Volver"
+  >
+    <MaterialCommunityIcons name="arrow-left" size={25} color="#90fff9" />
+  </Pressable>
+);
+
 const CatalogProductCard = ({
   product,
   onPress,
@@ -1110,7 +1150,10 @@ const CatalogScreen = ({
             vendedor.
           </Text>
         </View>
-        <CartShortcut count={cartCount} onPress={onOpenCart} />
+        <View style={styles.catalogHeaderActions}>
+          <HeaderBackShortcut onPress={onBack} />
+          <CartShortcut count={cartCount} onPress={onOpenCart} />
+        </View>
       </View>
 
       <TextField
@@ -1410,12 +1453,6 @@ const CatalogScreen = ({
         </Pressable>
       </View>
 
-      <Pressable
-        style={[styles.secondaryButton, styles.backActionButton]}
-        onPress={onBack}
-      >
-        <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
-      </Pressable>
     </ScrollView>
   );
 };
@@ -2776,6 +2813,11 @@ const styles = StyleSheet.create({
   catalogHeaderCopy: {
     flex: 1,
   },
+  catalogHeaderActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   catalogHeaderTitle: {
     flex: 1,
   },
@@ -2827,6 +2869,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+  },
+  headerBackShortcut: {
+    width: 46,
+    minHeight: 42,
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 12,
+    backgroundColor: "#10293a",
+    alignItems: "center",
+    justifyContent: "center",
   },
   cartShortcutText: {
     color: "#d8ebf6",

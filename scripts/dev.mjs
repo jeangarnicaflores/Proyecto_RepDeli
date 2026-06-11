@@ -1,9 +1,20 @@
 import { spawn } from "node:child_process";
+import dotenv from "dotenv";
+
+dotenv.config();
+
+const apiPort = process.env.PORT || process.env.EXPO_PUBLIC_API_PORT || "3001";
+
+process.env.PORT = process.env.PORT || apiPort;
+process.env.EXPO_PUBLIC_API_PORT = process.env.EXPO_PUBLIC_API_PORT || apiPort;
+process.env.EXPO_PUBLIC_API_TIMEOUT_MS =
+  process.env.EXPO_PUBLIC_API_TIMEOUT_MS || "10000";
 
 const run = (scriptName) =>
   spawn(`npm run ${scriptName}`, {
     stdio: "inherit",
     shell: true,
+    env: process.env,
   });
 
 const apiProcess = run("dev:api");
