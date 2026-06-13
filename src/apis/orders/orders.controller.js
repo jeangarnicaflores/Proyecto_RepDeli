@@ -1,0 +1,43 @@
+import {
+  createOrder,
+  getOrderDetail,
+  listOrders,
+} from "./orders.service.js";
+import {
+  validateCreateOrderPayload,
+  validateListOrdersQuery,
+  validateOrderDetailPayload,
+} from "./orders.validators.js";
+
+export const createOrderController = async (req, res, next) => {
+  try {
+    const payload = validateCreateOrderPayload(req.body);
+    const result = await createOrder(payload);
+    res.status(201).json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listOrdersController = async (req, res, next) => {
+  try {
+    const payload = validateListOrdersQuery(req.query);
+    const result = await listOrders(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getOrderDetailController = async (req, res, next) => {
+  try {
+    const payload = validateOrderDetailPayload({
+      params: req.params,
+      query: req.query,
+    });
+    const result = await getOrderDetail(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};

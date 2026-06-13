@@ -1,6 +1,6 @@
 # RepDeli Backend (Expo + Prisma + SQLite)
 
-Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `ACC-03` (cerrar sesion) y `CAT-01` (catalogo de productos y busqueda), pensado para consumo desde Expo.
+Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `ACC-03` (cerrar sesion), `CAT-01` (catalogo de productos y busqueda) y `PED-01` (confirmar pedido), pensado para consumo desde Expo.
 
 ## Stack
 
@@ -13,7 +13,7 @@ Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `A
 Archivo `.env` en la raiz:
 
 ```env
-DATABASE_URL="file:C:/Users/Mayisus/Documents/GitHub/Proyecto_RepDeli/RepDeli.base"
+DATABASE_URL="file:C:/Users/mario/OneDrive/Documentos/GitHub/Proyecto_RepDeli/RepDeli.base"
 PORT=3001
 EXPO_PUBLIC_API_PORT=3001
 # Opcional si Expo no logra inferir la IP de tu PC:
@@ -77,7 +77,9 @@ npm run dev:expo
 2. Crea una cuenta.
 3. Vuelve e inicia sesion con el mismo correo y contrasena.
 4. En dashboard entra a `Catalogo de productos (CAT-01)` y prueba busqueda/filtros/detalle.
-5. Prueba `Cerrar sesion`.
+5. Agrega productos al carrito, completa direccion/metodo de pago y confirma el pedido (`PED-01`).
+6. Entra a `Mis pedidos` para revisar historial y seguimiento.
+7. Prueba `Cerrar sesion`.
 
 ### 5) Errores comunes
 
@@ -103,6 +105,16 @@ src/
       auth.controller.js
       auth.service.js
       auth.validators.js
+    catalog/
+      catalog.routes.js
+      catalog.controller.js
+      catalog.service.js
+      catalog.validators.js
+    orders/
+      orders.routes.js
+      orders.controller.js
+      orders.service.js
+      orders.validators.js
   connections/
     prisma.js
   middlewares/
@@ -144,6 +156,42 @@ Base URL: `http://localhost:<PORT>/api/v1`
 - `featured` (`true` o `false`)
 - `available` (`true` para solo stock > 0)
 
+## Endpoints de pedidos (PED-01)
+
+Base URL: `http://localhost:<PORT>/api/v1`
+
+- `POST /orders`
+- `GET /orders?userId=<USER_ID>`
+- `GET /orders/:orderId?userId=<USER_ID>`
+
+### Body de `POST /orders`
+
+```json
+{
+  "userId": "USER_ID",
+  "deliveryAddress": "Calle 123, comuna",
+  "paymentMethod": "TARJETA",
+  "contactName": "Nombre contacto",
+  "contactPhone": "+56912345678",
+  "contactEmail": "correo@dominio.com",
+  "notes": "Observaciones opcionales",
+  "items": [
+    {
+      "productId": "PRODUCT_ID",
+      "quantity": 1
+    }
+  ]
+}
+```
+
+Validaciones principales:
+
+- No se puede confirmar sin direccion valida.
+- Debe existir un metodo de pago: `EFECTIVO`, `TARJETA` o `TRANSFERENCIA`.
+- El carrito debe incluir al menos un producto.
+- Se valida que los productos existan, esten activos y tengan stock suficiente.
+- Al confirmar, se genera un identificador unico del pedido, se descuenta stock y se guarda el estado inicial `CONFIRMADO`.
+
 ## Notas para Expo
 
 - Respuesta estandar: `{ ok, data }` o `{ ok, error }`.
@@ -152,6 +200,6 @@ Base URL: `http://localhost:<PORT>/api/v1`
 
 ## Expo frontend incluido
 
-Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login, cierre de sesion y modulo de catalogo CAT-01 conectado a la API.
+Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login, cierre de sesion, catalogo CAT-01, carrito, confirmacion de pedido PED-01, historial y seguimiento conectado a la API.
 
 La app detecta automaticamente la IP host de Expo para conectarse al backend.

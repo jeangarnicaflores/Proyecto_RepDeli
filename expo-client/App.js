@@ -197,6 +197,25 @@ const formatPrice = (amount, currency = "CLP") => {
   }
 };
 
+const PAYMENT_METHOD_OPTIONS = [
+  { value: "TARJETA", label: "Tarjeta" },
+  { value: "EFECTIVO", label: "Efectivo" },
+  { value: "TRANSFERENCIA", label: "Transferencia" },
+];
+
+const formatDateTime = (dateValue) => {
+  if (!dateValue) return "-";
+
+  try {
+    return new Intl.DateTimeFormat("es-CL", {
+      dateStyle: "short",
+      timeStyle: "short",
+    }).format(new Date(dateValue));
+  } catch (_error) {
+    return String(dateValue);
+  }
+};
+
 const getProductStock = (product) =>
   Number(product?.availability?.stock ?? product?.stock ?? 0);
 
@@ -575,6 +594,7 @@ const DashboardScreen = ({
   onGoPreferences,
   onGoCatalog,
   onGoFavorites,
+  onGoOrders,
   onGoCart,
   cartCount,
 }) => (
@@ -635,6 +655,10 @@ const DashboardScreen = ({
     </Pressable>
     <Pressable style={styles.primaryButton} onPress={onGoFavorites}>
       <Text style={styles.primaryButtonText}>Favoritos</Text>
+    </Pressable>
+
+    <Pressable style={styles.primaryButton} onPress={onGoOrders}>
+      <Text style={styles.primaryButtonText}>Mis pedidos</Text>
     </Pressable>
 
     <Pressable style={styles.secondaryButton} onPress={onGoCart}>
@@ -1688,18 +1712,32 @@ const FavoritesScreen = ({
 );
 
 const CartScreen = ({
+  session,
   cartItems,
   onBack,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
+  onConfirmOrder,
+  onOrderConfirmed,
 }) => {
+  const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("TARJETA");
+  const [contactName, setContactName] = useState(session?.user?.name || "");
+  const [contactPhone, setContactPhone] = useState(session?.user?.phone || "");
+  const [notes, setNotes] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const cartTotal = cartItems.reduce(
     (total, item) => total + item.priceAmount * item.quantity,
     0,
   );
   const cartItemCount = getCartItemCount(cartItems);
   const currency = cartItems[0]?.currency || "CLP";
+  const canConfirm =
+    cartItems.length > 0 &&
+    deliveryAddress.trim().length >= 8 &&
+    paymentMethod &&
+    !confirming;
 
   const decreaseQuantity = (item) => {
     if (item.quantity > 1) {
@@ -1731,6 +1769,48 @@ const CartScreen = ({
     }
 
     onUpdateQuantity(item.id, item.quantity + 1);
+  };
+
+  const confirmOrder = async () => {
+    if (!session?.user?.id) {
+      Alert.alert("Sesion requerida", "Debes iniciar sesion para confirmar.");
+      return;
+    }
+
+    if (!canConfirm) {
+      Alert.alert(
+        "Faltan datos",
+        "Ingresa una direccion valida y selecciona un metodo de pago.",
+      );
+      return;
+    }
+
+    setConfirming(true);
+    let confirmedOrder = null;
+
+    try {
+      confirmedOrder = await onConfirmOrder({
+        deliveryAddress: deliveryAddress.trim(),
+        paymentMethod,
+        contactName: contactName.trim(),
+        contactPhone: contactPhone.trim(),
+        notes: notes.trim(),
+      });
+
+      setDeliveryAddress("");
+      setNotes("");
+    } catch (error) {
+      Alert.alert(
+        "No se pudo confirmar",
+        error.message || "Revisa el resumen e intenta nuevamente.",
+      );
+    } finally {
+      setConfirming(false);
+    }
+
+    if (confirmedOrder) {
+      onOrderConfirmed(confirmedOrder);
+    }
   };
 
   return (
@@ -1858,11 +1938,365 @@ const CartScreen = ({
         </View>
       ) : null}
 
+      {cartItems.length > 0 ? (
+        <View style={styles.checkoutBox}>
+          <Text style={styles.sectionTitle}>Datos de entrega</Text>
+          <TextField
+            label="Direccion de entrega *"
+            value={deliveryAddress}
+            onChangeText={setDeliveryAddress}
+            placeholder="Calle, numero, comuna"
+          />
+
+          <Text style={styles.label}>Metodo de pago *</Text>
+          <View style={styles.optionColumn}>
+            {PAYMENT_METHOD_OPTIONS.map((option) => (
+              <Pressable
+                key={option.value}
+                style={[
+                  styles.optionButton,
+                  paymentMethod === option.value && styles.optionButtonActive,
+                ]}
+                onPress={() => setPaymentMethod(option.value)}
+              >
+                <Text
+                  style={[
+                    styles.optionButtonText,
+                    paymentMethod === option.value &&
+                      styles.optionButtonTextActive,
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <TextField
+            label="Nombre de contacto"
+            value={contactName}
+            onChangeText={setContactName}
+            placeholder="Persona que recibe"
+          />
+          <TextField
+            label="Telefono de contacto"
+            value={contactPhone}
+            onChangeText={setContactPhone}
+            placeholder="+569..."
+            keyboardType="phone-pad"
+          />
+          <TextField
+            label="Observaciones"
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Depto, referencias o indicaciones"
+          />
+
+          <View style={styles.finalSummaryBox}>
+            <Text style={styles.cartTotalLabel}>Resumen final</Text>
+            <Text style={styles.finalSummaryText}>
+              {cartItemCount} items en {cartItems.length} productos
+            </Text>
+            <Text style={styles.finalSummaryText}>
+              Total a pagar: {formatPrice(cartTotal, currency)}
+            </Text>
+          </View>
+
+          <Pressable
+            style={[
+              styles.primaryButton,
+              styles.checkoutConfirmButton,
+              !canConfirm && styles.buttonDisabled,
+            ]}
+            disabled={!canConfirm}
+            onPress={confirmOrder}
+          >
+            {confirming ? (
+              <ActivityIndicator color="#0b1f29" />
+            ) : (
+              <Text style={styles.primaryButtonText}>Confirmar pedido</Text>
+            )}
+          </Pressable>
+        </View>
+      ) : null}
+
       <Pressable
         style={[styles.secondaryButton, styles.backActionButton]}
         onPress={onBack}
       >
         <Text style={styles.secondaryButtonText}>Volver</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
+
+const OrderSuccessScreen = ({
+  order,
+  onGoDashboard,
+  onGoOrders,
+  onOpenOrder,
+}) => (
+  <ScrollView
+    contentContainerStyle={[
+      styles.catalogContainer,
+      styles.scrollContentSafeBottom,
+    ]}
+  >
+    <View style={styles.successHero}>
+      <MaterialCommunityIcons
+        name="check-circle-outline"
+        size={56}
+        color="#9fe3d8"
+      />
+      <Text style={styles.formTitle}>Pedido confirmado</Text>
+      <Text style={styles.formSubtitle}>
+        Tu compra quedo registrada correctamente.
+      </Text>
+    </View>
+
+    {order ? (
+      <View style={styles.orderCard}>
+        <Text style={styles.orderNumber}>{order.orderNumber}</Text>
+        <Text style={styles.orderMeta}>Estado: {order.statusLabel}</Text>
+        <Text style={styles.orderMeta}>
+          Total: {formatPrice(order.totals?.total || 0, order.totals?.currency)}
+        </Text>
+        <Text style={styles.orderMeta}>
+          Entrega estimada: {formatDateTime(order.estimatedDeliveryAt)}
+        </Text>
+        <Text style={styles.orderMeta}>
+          Direccion: {order.deliveryAddress}
+        </Text>
+      </View>
+    ) : null}
+
+    {order ? (
+      <Pressable
+        style={styles.primaryButton}
+        onPress={() => onOpenOrder(order.id)}
+      >
+        <Text style={styles.primaryButtonText}>Ver seguimiento</Text>
+      </Pressable>
+    ) : null}
+
+    <Pressable style={styles.primaryButton} onPress={onGoOrders}>
+      <Text style={styles.primaryButtonText}>Mis pedidos</Text>
+    </Pressable>
+
+    <Pressable style={styles.secondaryButton} onPress={onGoDashboard}>
+      <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
+    </Pressable>
+  </ScrollView>
+);
+
+const OrdersScreen = ({ orders, loading, onRefresh, onOpenOrder, onBack }) => (
+  <ScrollView
+    contentContainerStyle={[
+      styles.catalogContainer,
+      styles.scrollContentSafeBottom,
+    ]}
+  >
+    <View style={styles.catalogHeaderRow}>
+      <View style={styles.catalogHeaderCopy}>
+        <Text style={styles.formTitle}>Mis pedidos</Text>
+        <Text style={styles.formSubtitle}>
+          Revisa tu historial y el estado de cada entrega.
+        </Text>
+      </View>
+      <Pressable style={styles.headerBackShortcut} onPress={onRefresh}>
+        {loading ? (
+          <ActivityIndicator color="#9fe3d8" />
+        ) : (
+          <MaterialCommunityIcons name="refresh" size={22} color="#9fe3d8" />
+        )}
+      </Pressable>
+    </View>
+
+    {!loading && orders.length === 0 ? (
+      <View style={styles.catalogStatusBox}>
+        <MaterialCommunityIcons
+          name="clipboard-text-outline"
+          size={42}
+          color="#9fe3d8"
+        />
+        <Text style={styles.catalogMuted}>Aun no tienes pedidos.</Text>
+      </View>
+    ) : null}
+
+    {orders.map((order) => (
+      <Pressable
+        key={order.id}
+        style={styles.orderCard}
+        onPress={() => onOpenOrder(order.id)}
+      >
+        <View style={styles.orderCardHeader}>
+          <Text style={styles.orderNumber}>{order.orderNumber}</Text>
+          <View style={styles.orderStatusPill}>
+            <Text style={styles.orderStatusText}>{order.statusLabel}</Text>
+          </View>
+        </View>
+        <Text style={styles.orderMeta}>
+          Confirmado: {formatDateTime(order.confirmedAt)}
+        </Text>
+        <Text style={styles.orderMeta}>
+          Entrega estimada: {formatDateTime(order.estimatedDeliveryAt)}
+        </Text>
+        <Text style={styles.orderMeta}>
+          {order.itemCount} items -{" "}
+          {formatPrice(order.totals?.total || 0, order.totals?.currency)}
+        </Text>
+      </Pressable>
+    ))}
+
+    <Pressable
+      style={[styles.secondaryButton, styles.backActionButton]}
+      onPress={onBack}
+    >
+      <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
+    </Pressable>
+  </ScrollView>
+);
+
+const OrderDetailScreen = ({ session, orderId, onBack }) => {
+  const [order, setOrder] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
+  const loadOrder = async () => {
+    if (!session?.user?.id || !orderId) return;
+
+    setLoading(true);
+    setErrorMessage("");
+
+    try {
+      const data = await callApi({
+        endpoint: `/orders/${orderId}?userId=${encodeURIComponent(
+          session.user.id,
+        )}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      setOrder(data?.order || null);
+    } catch (error) {
+      setErrorMessage(error.message || "No se pudo cargar el pedido.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadOrder();
+  }, [orderId, session?.user?.id]);
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.catalogContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.catalogHeaderRow}>
+        <View style={styles.catalogHeaderCopy}>
+          <Text style={styles.formTitle}>Seguimiento</Text>
+          <Text style={styles.formSubtitle}>
+            Estado actual y resumen del pedido.
+          </Text>
+        </View>
+        <Pressable style={styles.headerBackShortcut} onPress={loadOrder}>
+          {loading ? (
+            <ActivityIndicator color="#9fe3d8" />
+          ) : (
+            <MaterialCommunityIcons name="refresh" size={22} color="#9fe3d8" />
+          )}
+        </Pressable>
+      </View>
+
+      {errorMessage ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogErrorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      {order ? (
+        <>
+          <View style={styles.orderCard}>
+            <Text style={styles.orderNumber}>{order.orderNumber}</Text>
+            <Text style={styles.orderMeta}>Estado: {order.statusLabel}</Text>
+            <Text style={styles.orderMeta}>
+              Direccion: {order.deliveryAddress}
+            </Text>
+            <Text style={styles.orderMeta}>
+              Metodo de pago: {order.paymentMethodLabel}
+            </Text>
+            <Text style={styles.orderMeta}>
+              Entrega estimada: {formatDateTime(order.estimatedDeliveryAt)}
+            </Text>
+            <Text style={styles.catalogProductPrice}>
+              {formatPrice(order.totals?.total || 0, order.totals?.currency)}
+            </Text>
+          </View>
+
+          <Text style={styles.sectionTitle}>Estados del pedido</Text>
+          {order.tracking?.map((step) => (
+            <View
+              key={step.status}
+              style={[
+                styles.trackingStep,
+                step.current && styles.trackingStepCurrent,
+              ]}
+            >
+              <MaterialCommunityIcons
+                name={step.completed ? "check-circle" : "circle-outline"}
+                size={22}
+                color={step.completed ? "#9fe3d8" : "#6f8798"}
+              />
+              <View style={styles.trackingStepTextBox}>
+                <Text style={styles.trackingStepTitle}>{step.label}</Text>
+                <Text style={styles.orderMeta}>{step.description}</Text>
+                {step.date ? (
+                  <Text style={styles.orderMeta}>
+                    {formatDateTime(step.date)}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+          ))}
+
+          <Text style={styles.sectionTitle}>Productos</Text>
+          {order.items?.map((item) => (
+            <View key={item.id} style={styles.cartItemCard}>
+              {item.imageUrl ? (
+                <Image source={{ uri: item.imageUrl }} style={styles.cartImage} />
+              ) : (
+                <View style={[styles.cartImage, styles.catalogImageFallback]}>
+                  <Text style={styles.catalogMuted}>Sin imagen</Text>
+                </View>
+              )}
+
+              <View style={styles.cartItemBody}>
+                <Text style={styles.cartItemName}>{item.name}</Text>
+                <Text style={styles.catalogProductStock}>
+                  Cantidad: {item.quantity}
+                </Text>
+                <Text style={styles.cartSubtotal}>
+                  Subtotal:{" "}
+                  {formatPrice(
+                    item.subtotal?.amount || 0,
+                    item.subtotal?.currency,
+                  )}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </>
+      ) : null}
+
+      <Pressable
+        style={[styles.secondaryButton, styles.backActionButton]}
+        onPress={onBack}
+      >
+        <Text style={styles.secondaryButtonText}>Volver a mis pedidos</Text>
       </Pressable>
     </ScrollView>
   );
@@ -2339,6 +2773,10 @@ export default function App() {
   const [cartReturnScreen, setCartReturnScreen] = useState("dashboard");
   const [favoriteProductIds, setFavoriteProductIds] = useState([]);
   const [favoriteItems, setFavoriteItems] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [lastConfirmedOrder, setLastConfirmedOrder] = useState(null);
 
   const cartCount = useMemo(() => getCartItemCount(cartItems), [cartItems]);
 
@@ -2360,6 +2798,28 @@ export default function App() {
       );
     } catch (error) {
       Alert.alert("Error", "No se pudieron cargar los favoritos.");
+    }
+  };
+
+  const loadOrders = async () => {
+    if (!session?.user?.id) return [];
+
+    setOrdersLoading(true);
+
+    try {
+      const data = await callApi({
+        endpoint: `/orders?userId=${encodeURIComponent(session.user.id)}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+      const nextOrders = data?.orders || [];
+      setOrders(nextOrders);
+      return nextOrders;
+    } catch (error) {
+      Alert.alert("Error", error.message || "No se pudieron cargar pedidos.");
+      return [];
+    } finally {
+      setOrdersLoading(false);
     }
   };
 
@@ -2435,6 +2895,11 @@ export default function App() {
   const goDashboard = () => setScreen("dashboard");
   const goCatalog = () => setScreen("catalog");
 
+  const goOrders = async () => {
+    setScreen("orders");
+    await loadOrders();
+  };
+
   const openCart = (returnScreen = "dashboard") => {
     setCartReturnScreen(returnScreen);
     setScreen("cart");
@@ -2445,6 +2910,11 @@ export default function App() {
   const openCatalogProduct = (productId) => {
     setSelectedProductId(productId);
     setScreen("catalogDetail");
+  };
+
+  const openOrderDetail = (orderId) => {
+    setSelectedOrderId(orderId);
+    setScreen("orderDetail");
   };
 
   const getCartQuantity = (productId) =>
@@ -2549,6 +3019,51 @@ export default function App() {
     ]);
   };
 
+  const confirmCartOrder = async ({
+    deliveryAddress,
+    paymentMethod,
+    contactName,
+    contactPhone,
+    notes,
+  }) => {
+    if (!session?.user?.id) {
+      throw createAppError("Debes iniciar sesion para confirmar.", "NO_SESSION");
+    }
+
+    const data = await callApi({
+      endpoint: "/orders",
+      method: "POST",
+      token: session?.accessToken,
+      body: {
+        userId: session.user.id,
+        deliveryAddress,
+        paymentMethod,
+        contactName: contactName || null,
+        contactPhone: contactPhone || null,
+        contactEmail: session.user.email || null,
+        notes: notes || null,
+        items: cartItems.map((item) => ({
+          productId: item.id,
+          quantity: item.quantity,
+        })),
+      },
+    });
+
+    const order = data?.order || null;
+    setCartItems([]);
+    setLastConfirmedOrder(order);
+
+    if (order) {
+      setSelectedOrderId(order.id);
+      setOrders((current) => [
+        order,
+        ...current.filter((item) => item.id !== order.id),
+      ]);
+    }
+
+    return order;
+  };
+
   const onRegistered = (email) => {
     setPrefillEmail(email || "");
     setScreen("login");
@@ -2570,8 +3085,11 @@ export default function App() {
     } finally {
       setSession(null);
       setSelectedProductId(null);
+      setSelectedOrderId(null);
       setCartItems([]);
       setCartReturnScreen("dashboard");
+      setOrders([]);
+      setLastConfirmedOrder(null);
       setPrefillEmail("");
       setScreen("home");
     }
@@ -2607,6 +3125,7 @@ export default function App() {
           onGoPreferences={() => setScreen("preferences")}
           onGoCatalog={goCatalog}
           onGoFavorites={goFavorites}
+          onGoOrders={goOrders}
           onGoCart={() => openCart("dashboard")}
           cartCount={cartCount}
         />
@@ -2671,11 +3190,41 @@ export default function App() {
       ) : null}
       {screen === "cart" ? (
         <CartScreen
+          session={session}
           cartItems={cartItems}
           onBack={goBackFromCart}
           onUpdateQuantity={updateCartQuantity}
           onRemoveItem={removeCartItem}
           onClearCart={clearCart}
+          onConfirmOrder={confirmCartOrder}
+          onOrderConfirmed={() => setScreen("orderSuccess")}
+        />
+      ) : null}
+
+      {screen === "orderSuccess" ? (
+        <OrderSuccessScreen
+          order={lastConfirmedOrder}
+          onGoDashboard={goDashboard}
+          onGoOrders={goOrders}
+          onOpenOrder={openOrderDetail}
+        />
+      ) : null}
+
+      {screen === "orders" ? (
+        <OrdersScreen
+          orders={orders}
+          loading={ordersLoading}
+          onRefresh={loadOrders}
+          onOpenOrder={openOrderDetail}
+          onBack={goDashboard}
+        />
+      ) : null}
+
+      {screen === "orderDetail" ? (
+        <OrderDetailScreen
+          session={session}
+          orderId={selectedOrderId}
+          onBack={goOrders}
         />
       ) : null}
 
@@ -3588,6 +4137,106 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     marginTop: 4,
     marginBottom: 12,
+  },
+  checkoutBox: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+  },
+  checkoutConfirmButton: {
+    marginBottom: 2,
+  },
+  sectionTitle: {
+    color: "#f6fbff",
+    fontSize: 20,
+    fontWeight: "900",
+    marginBottom: 8,
+    marginTop: 6,
+  },
+  finalSummaryBox: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    backgroundColor: "#0f2635",
+    borderRadius: 14,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 10,
+  },
+  finalSummaryText: {
+    color: "#d8ebf6",
+    fontSize: 15,
+    fontWeight: "700",
+    marginTop: 6,
+  },
+  successHero: {
+    alignItems: "center",
+    marginBottom: 14,
+    gap: 8,
+  },
+  orderCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+  },
+  orderCardHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 6,
+  },
+  orderNumber: {
+    flex: 1,
+    color: "#f6fbff",
+    fontSize: 20,
+    fontWeight: "900",
+  },
+  orderMeta: {
+    color: "#c9deea",
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 4,
+  },
+  orderStatusPill: {
+    borderWidth: 1,
+    borderColor: "#20b2aa",
+    borderRadius: 999,
+    backgroundColor: "#0f3f4f",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  orderStatusText: {
+    color: "#90fff9",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  trackingStep: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#10293a",
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+    flexDirection: "row",
+    gap: 10,
+  },
+  trackingStepCurrent: {
+    borderColor: "#20b2aa",
+    backgroundColor: "#0f3f4f",
+  },
+  trackingStepTextBox: {
+    flex: 1,
+  },
+  trackingStepTitle: {
+    color: "#f6fbff",
+    fontSize: 16,
+    fontWeight: "900",
   },
   apiHint: {
     position: "absolute",
