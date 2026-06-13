@@ -27,6 +27,10 @@ SESSION_TTL_HOURS=24
 # Secreto usado para firmar o cifrar sesiones/tokens internos.
 # Conviene reemplazarlo por un valor largo, unico y privado en produccion.
 SESSION_SECRET="cambia-este-secreto-por-uno-largo-y-unico-32-chars-min"
+# Cuenta Gmail usada por la API para enviar correos.
+GMAIL_USER="proyectomovilesmodoserio@gmail.com"
+# Contrasena de aplicacion de Gmail.
+APP_PASSWORD_GMAIL="xxxx xxxx xxxx xxxx"
 ```
 
 ## Uso para correr el programa
@@ -79,7 +83,8 @@ npm run dev:expo
 4. En dashboard entra a `Catalogo de productos (CAT-01)` y prueba busqueda/filtros/detalle.
 5. Agrega productos al carrito, completa direccion/metodo de pago y confirma el pedido (`PED-01`).
 6. Entra a `Mis pedidos` para revisar historial y seguimiento.
-7. Prueba `Cerrar sesion`.
+7. Revisa el correo de la cuenta registrada: debe llegar bienvenida y, al comprar, resumen del pedido.
+8. Prueba `Cerrar sesion`.
 
 ### 5) Errores comunes
 
@@ -191,6 +196,16 @@ Validaciones principales:
 - El carrito debe incluir al menos un producto.
 - Se valida que los productos existan, esten activos y tengan stock suficiente.
 - Al confirmar, se genera un identificador unico del pedido, se descuenta stock y se guarda el estado inicial `CONFIRMADO`.
+- Al confirmar, se envia un correo con numero de pedido, estado, direccion, metodo de pago, entrega estimada, productos y total.
+
+## Correos automaticos
+
+La API envia correos con Gmail usando `GMAIL_USER` y `APP_PASSWORD_GMAIL`.
+
+- Registro (`ACC-01`): al verificar/finalizar la cuenta se envia un correo de bienvenida.
+- Pedido (`PED-01`): al confirmar una compra se envia un resumen/comprobante del pedido.
+
+Si Gmail no esta configurado o falla el envio, la operacion principal no se cancela: el usuario queda registrado o el pedido queda confirmado, y el backend registra el fallo en consola.
 
 ## Notas para Expo
 

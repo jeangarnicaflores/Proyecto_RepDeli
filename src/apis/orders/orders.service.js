@@ -1,6 +1,7 @@
 import { randomInt } from "crypto";
 import prisma from "../../connections/prisma.js";
 import HttpError from "../../utils/http-error.js";
+import { sendOrderConfirmationEmail } from "../../utils/email-service.js";
 
 const DEFAULT_CURRENCY = "CLP";
 const DELIVERY_FEE = 0;
@@ -323,9 +324,16 @@ export const createOrder = async ({
     });
   });
 
+  const order = toOrderDetail(created);
+  const emailDelivery = await sendOrderConfirmationEmail({
+    to: order.contact.email,
+    order,
+  });
+
   return {
     message: "Pedido confirmado correctamente.",
-    order: toOrderDetail(created),
+    order,
+    email: emailDelivery,
   };
 };
 

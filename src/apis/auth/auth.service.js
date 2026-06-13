@@ -1,5 +1,6 @@
 import prisma from "../../connections/prisma.js";
 import HttpError from "../../utils/http-error.js";
+import { sendWelcomeEmail } from "../../utils/email-service.js";
 import {
   generateSessionToken,
   generateVerificationToken,
@@ -297,12 +298,19 @@ export const verifyEmail = async ({ token }) => {
     });
   });
 
+  const emailDelivery = await sendWelcomeEmail({
+    to: record.user.email,
+    name: record.user.name,
+    role: record.user.role,
+  });
+
   return {
     message: "Correo verificado correctamente.",
     user: asPublicUser({
       ...record.user,
       emailVerifiedAt: new Date(),
     }),
+    email: emailDelivery,
   };
 };
 
@@ -442,10 +450,17 @@ export const registerWithOAuth = async ({
     return user;
   });
 
+  const emailDelivery = await sendWelcomeEmail({
+    to: created.email,
+    name: created.name,
+    role: created.role,
+  });
+
   return {
     created: true,
     message: "Registro con proveedor completado.",
     user: asPublicUser(created),
+    email: emailDelivery,
   };
 };
 
