@@ -1,6 +1,7 @@
 import HttpError from "../../utils/http-error.js";
 
 const PAYMENT_METHODS = new Set(["EFECTIVO", "TARJETA", "TRANSFERENCIA"]);
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const asOptionalText = (value) => {
   if (typeof value !== "string") return null;
@@ -75,6 +76,22 @@ const normalizePaymentMethod = (value) => {
   return paymentMethod;
 };
 
+const normalizeOptionalEmail = (value) => {
+  const email = asOptionalText(value)?.toLowerCase() || null;
+
+  if (!email) return null;
+
+  if (!EMAIL_REGEX.test(email)) {
+    throw new HttpError(
+      400,
+      "El correo para el comprobante no tiene un formato valido.",
+      "INVALID_CONTACT_EMAIL",
+    );
+  }
+
+  return email;
+};
+
 const validateOrderItems = (items) => {
   if (!Array.isArray(items) || items.length === 0) {
     throw new HttpError(
@@ -144,13 +161,7 @@ export const validateCreateOrderPayload = (body) => {
     min: 8,
     max: 20,
   });
-  const contactEmail = asBoundedText({
-    value: body?.contactEmail,
-    fieldName: "El correo de contacto",
-    errorCode: "INVALID_CONTACT_EMAIL",
-    min: 5,
-    max: 120,
-  });
+  const contactEmail = normalizeOptionalEmail(body?.contactEmail);
   const notes = asBoundedText({
     value: body?.notes,
     fieldName: "Las observaciones",

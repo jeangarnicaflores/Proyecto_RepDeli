@@ -86,6 +86,8 @@ npm run dev:expo
 7. Revisa el correo de la cuenta registrada: debe llegar bienvenida y, al comprar, resumen del pedido.
 8. Prueba `Cerrar sesion`.
 
+Si usas una cuenta antigua sin correo guardado o con correo incorrecto, completa el campo `Correo para comprobante` en el carrito antes de confirmar el pedido.
+
 ### 5) Errores comunes
 
 - `EADDRINUSE` en `<PORT>`: ya hay otro backend corriendo en ese puerto. Cierra el proceso anterior.
@@ -198,6 +200,7 @@ Validaciones principales:
 - Se valida que los productos existan, esten activos y tengan stock suficiente.
 - Al confirmar, se genera un identificador unico del pedido, se descuenta stock y se guarda el estado inicial `RECIBIDO`.
 - Al confirmar, se envia un correo con numero de pedido, estado, direccion, metodo de pago, entrega estimada, productos y total.
+- El carrito permite indicar `Correo para comprobante`; si se deja vacio, la API intenta usar el correo guardado en la cuenta.
 
 ## Seguimiento en tiempo real (PED-02)
 

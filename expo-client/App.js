@@ -1725,6 +1725,7 @@ const CartScreen = ({
   const [paymentMethod, setPaymentMethod] = useState("TARJETA");
   const [contactName, setContactName] = useState(session?.user?.name || "");
   const [contactPhone, setContactPhone] = useState(session?.user?.phone || "");
+  const [contactEmail, setContactEmail] = useState(session?.user?.email || "");
   const [notes, setNotes] = useState("");
   const [confirming, setConfirming] = useState(false);
   const cartTotal = cartItems.reduce(
@@ -1794,6 +1795,7 @@ const CartScreen = ({
         paymentMethod,
         contactName: contactName.trim(),
         contactPhone: contactPhone.trim(),
+        contactEmail: contactEmail.trim(),
         notes: notes.trim(),
       });
 
@@ -1986,6 +1988,13 @@ const CartScreen = ({
             keyboardType="phone-pad"
           />
           <TextField
+            label="Correo para comprobante"
+            value={contactEmail}
+            onChangeText={setContactEmail}
+            placeholder="correo@dominio.com"
+            keyboardType="email-address"
+          />
+          <TextField
             label="Observaciones"
             value={notes}
             onChangeText={setNotes}
@@ -2066,6 +2075,9 @@ const OrderSuccessScreen = ({
         </Text>
         <Text style={styles.orderMeta}>
           Direccion: {order.deliveryAddress}
+        </Text>
+        <Text style={styles.orderMeta}>
+          Comprobante: {order.contact?.email || "Sin correo registrado"}
         </Text>
       </View>
     ) : null}
@@ -3165,6 +3177,7 @@ export default function App() {
     paymentMethod,
     contactName,
     contactPhone,
+    contactEmail,
     notes,
   }) => {
     if (!session?.user?.id) {
@@ -3181,7 +3194,7 @@ export default function App() {
         paymentMethod,
         contactName: contactName || null,
         contactPhone: contactPhone || null,
-        contactEmail: session.user.email || null,
+        contactEmail: contactEmail || session.user.email || null,
         notes: notes || null,
         items: cartItems.map((item) => ({
           productId: item.id,
@@ -3191,6 +3204,7 @@ export default function App() {
     });
 
     const order = data?.order || null;
+    const emailResult = data?.email;
     setCartItems([]);
     setLastConfirmedOrder(order);
 
@@ -3200,6 +3214,15 @@ export default function App() {
         order,
         ...current.filter((item) => item.id !== order.id),
       ]);
+    }
+
+    if (emailResult && emailResult.sent === false) {
+      const reason =
+        emailResult.reason === "NO_RECIPIENT"
+          ? "No habia correo destinatario para enviar el comprobante."
+          : "El pedido se confirmo, pero no se pudo enviar el correo del comprobante.";
+
+      Alert.alert("Correo no enviado", reason);
     }
 
     return order;

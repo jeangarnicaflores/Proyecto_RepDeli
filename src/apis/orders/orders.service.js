@@ -313,6 +313,7 @@ export const createOrder = async ({
         id: true,
         name: true,
         email: true,
+        pendingEmail: true,
         phone: true,
         accountStatus: true,
       },
@@ -408,6 +409,7 @@ export const createOrder = async ({
 
     const orderNumber = await createUniqueOrderNumber(tx);
     const total = subtotal + DELIVERY_FEE;
+    const receiptEmail = contactEmail || user.email || user.pendingEmail;
 
     return tx.order.create({
       data: {
@@ -418,7 +420,7 @@ export const createOrder = async ({
         paymentMethod,
         contactName: contactName || user.name,
         contactPhone: contactPhone || user.phone,
-        contactEmail: contactEmail || user.email,
+        contactEmail: receiptEmail,
         notes,
         subtotal,
         deliveryFee: DELIVERY_FEE,
