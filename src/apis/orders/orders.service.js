@@ -5,27 +5,91 @@ import { sendOrderConfirmationEmail } from "../../utils/email-service.js";
 
 const DEFAULT_CURRENCY = "CLP";
 const DELIVERY_FEE = 0;
+const TRACKING_CITY = "Antofagasta";
+const TRACKING_MODE = "ANTOFAGASTA_SIMULADO";
 
 const ORDER_STEPS = [
   {
-    status: "CONFIRMADO",
-    label: "Pedido confirmado",
-    description: "Recibimos tu pedido y ya quedo registrado.",
+    status: "RECIBIDO",
+    label: "Pedido recibido",
+    description: "Recibimos tu pedido y estamos validando el despacho.",
   },
   {
-    status: "PREPARANDO",
-    label: "Preparando pedido",
+    status: "EN_PREPARACION",
+    label: "Pedido en preparacion",
     description: "El pedido esta siendo preparado para despacho.",
   },
   {
-    status: "EN_DESPACHO",
-    label: "En despacho",
-    description: "El pedido va camino a la direccion indicada.",
+    status: "DESPACHADO",
+    label: "Pedido despachado",
+    description: "El pedido salio del punto de preparacion.",
+  },
+  {
+    status: "EN_CAMINO",
+    label: "En camino",
+    description: "El repartidor va camino a la direccion indicada.",
   },
   {
     status: "ENTREGADO",
     label: "Entregado",
     description: "El pedido fue entregado correctamente.",
+  },
+];
+
+const LEGACY_STATUS_MAP = {
+  CONFIRMADO: "RECIBIDO",
+  PREPARANDO: "EN_PREPARACION",
+  EN_DESPACHO: "DESPACHADO",
+};
+
+const ANTOFAGASTA_ROUTE = [
+  {
+    seconds: 0,
+    progress: 5,
+    status: "RECIBIDO",
+    sector: "Centro de operaciones RepDeli",
+    latitude: -23.650927,
+    longitude: -70.397502,
+  },
+  {
+    seconds: 15,
+    progress: 20,
+    status: "EN_PREPARACION",
+    sector: "Centro Antofagasta",
+    latitude: -23.650489,
+    longitude: -70.397491,
+  },
+  {
+    seconds: 30,
+    progress: 40,
+    status: "DESPACHADO",
+    sector: "Mall Plaza Antofagasta",
+    latitude: -23.654521,
+    longitude: -70.401832,
+  },
+  {
+    seconds: 45,
+    progress: 62,
+    status: "EN_CAMINO",
+    sector: "Av. Argentina",
+    latitude: -23.662543,
+    longitude: -70.404804,
+  },
+  {
+    seconds: 60,
+    progress: 82,
+    status: "EN_CAMINO",
+    sector: "Balneario Municipal",
+    latitude: -23.674992,
+    longitude: -70.410433,
+  },
+  {
+    seconds: 75,
+    progress: 100,
+    status: "ENTREGADO",
+    sector: "Destino de entrega",
+    latitude: -23.681248,
+    longitude: -70.414457,
   },
 ];
 
@@ -64,13 +128,64 @@ const estimateDeliveryMinutes = (items) => {
   return Math.min(75, 35 + totalItems * 4);
 };
 
+const normalizeOrderStatus = (status) => LEGACY_STATUS_MAP[status] || status;
+
+const getOrderStep = (status) =>
+  ORDER_STEPS.find((step) => step.status === normalizeOrderStatus(status));
+
+const getSimulatedTrackingPoint = (order) => {
+  if (order.trackingAvailable === false) {
+    return null;
+  }
+
+  const elapsedSeconds = Math.max(
+    Math.floor((Date.now() - order.confirmedAt.getTime()) / 1000),
+    0,
+  );
+
+  return ANTOFAGASTA_ROUTE.reduce((selected, point) => {
+    if (elapsedSeconds >= point.seconds) {
+      return point;
+    }
+
+    return selected;
+  }, ANTOFAGASTA_ROUTE[0]);
+};
+
+const buildLiveTracking = (order) => {
+  const hasLocation =
+    typeof order.driverLatitude === "number" &&
+    typeof order.driverLongitude === "number";
+
+  return {
+    available: order.trackingAvailable !== false && hasLocation,
+    mode: TRACKING_MODE,
+    city: TRACKING_CITY,
+    sector: order.driverSector || "Ultimo estado disponible",
+    latitude: order.driverLatitude,
+    longitude: order.driverLongitude,
+    updatedAt: order.driverUpdatedAt,
+    routeProgress:
+      ANTOFAGASTA_ROUTE.find(
+        (point) => point.sector === order.driverSector,
+      )?.progress || (normalizeOrderStatus(order.status) === "ENTREGADO" ? 100 : 0),
+    message:
+      order.trackingAvailable === false
+        ? "Seguimiento en tiempo real no disponible. Mostrando ultimo estado valido."
+        : hasLocation
+          ? `Repartidor en ${order.driverSector || TRACKING_CITY}.`
+          : "Aun no hay ubicacion del repartidor. Mostrando ultimo estado valido.",
+  };
+};
+
 const buildTracking = (order) => {
+  const normalizedStatus = normalizeOrderStatus(order.status);
   const currentIndex = Math.max(
-    ORDER_STEPS.findIndex((step) => step.status === order.status),
+    ORDER_STEPS.findIndex((step) => step.status === normalizedStatus),
     0,
   );
   const historyByStatus = new Map(
-    order.statusHistory.map((entry) => [entry.status, entry]),
+    order.statusHistory.map((entry) => [normalizeOrderStatus(entry.status), entry]),
   );
 
   return ORDER_STEPS.map((step, index) => {
@@ -109,9 +224,9 @@ const toOrderItem = (item) => ({
 const toOrderSummary = (order) => ({
   id: order.id,
   orderNumber: order.orderNumber,
-  status: order.status,
+  status: normalizeOrderStatus(order.status),
   statusLabel:
-    ORDER_STEPS.find((step) => step.status === order.status)?.label ||
+    getOrderStep(order.status)?.label ||
     order.status,
   deliveryAddress: order.deliveryAddress,
   paymentMethod: order.paymentMethod,
@@ -141,9 +256,10 @@ const toOrderDetail = (order) => ({
   ...toOrderSummary(order),
   items: order.items.map(toOrderItem),
   tracking: buildTracking(order),
+  liveTracking: buildLiveTracking(order),
   statusHistory: order.statusHistory.map((entry) => ({
     id: entry.id,
-    status: entry.status,
+    status: normalizeOrderStatus(entry.status),
     message: entry.message,
     createdAt: entry.createdAt,
   })),
@@ -297,7 +413,7 @@ export const createOrder = async ({
       data: {
         orderNumber,
         userId,
-        status: "CONFIRMADO",
+        status: "RECIBIDO",
         deliveryAddress,
         paymentMethod,
         contactName: contactName || user.name,
@@ -310,13 +426,18 @@ export const createOrder = async ({
         currency: currency || DEFAULT_CURRENCY,
         estimatedDeliveryMinutes,
         estimatedDeliveryAt,
+        trackingAvailable: true,
+        driverLatitude: ANTOFAGASTA_ROUTE[0].latitude,
+        driverLongitude: ANTOFAGASTA_ROUTE[0].longitude,
+        driverSector: ANTOFAGASTA_ROUTE[0].sector,
+        driverUpdatedAt: new Date(),
         items: {
           create: orderItems,
         },
         statusHistory: {
           create: {
-            status: "CONFIRMADO",
-            message: "Pedido confirmado por el cliente.",
+            status: "RECIBIDO",
+            message: "Pedido recibido por RepDeli.",
           },
         },
       },
@@ -337,6 +458,51 @@ export const createOrder = async ({
   };
 };
 
+const refreshOrderTracking = async (order) => {
+  const trackingPoint = getSimulatedTrackingPoint(order);
+
+  if (!trackingPoint) {
+    return order;
+  }
+
+  const nextStatus = trackingPoint.status;
+  const currentStatus = normalizeOrderStatus(order.status);
+  const statusChanged = nextStatus !== currentStatus;
+  const locationChanged =
+    order.driverLatitude !== trackingPoint.latitude ||
+    order.driverLongitude !== trackingPoint.longitude ||
+    order.driverSector !== trackingPoint.sector;
+
+  if (!statusChanged && !locationChanged) {
+    return order;
+  }
+
+  const historyAlreadyExists = order.statusHistory.some(
+    (entry) => normalizeOrderStatus(entry.status) === nextStatus,
+  );
+
+  return prisma.order.update({
+    where: { id: order.id },
+    data: {
+      status: nextStatus,
+      driverLatitude: trackingPoint.latitude,
+      driverLongitude: trackingPoint.longitude,
+      driverSector: trackingPoint.sector,
+      driverUpdatedAt: new Date(),
+      statusHistory:
+        statusChanged && !historyAlreadyExists
+          ? {
+              create: {
+                status: nextStatus,
+                message: `${getOrderStep(nextStatus)?.label || nextStatus}: ${trackingPoint.sector}.`,
+              },
+            }
+          : undefined,
+    },
+    include: orderInclude,
+  });
+};
+
 export const listOrders = async ({ userId }) => {
   const orders = await prisma.order.findMany({
     where: { userId },
@@ -345,10 +511,11 @@ export const listOrders = async ({ userId }) => {
       createdAt: "desc",
     },
   });
+  const refreshedOrders = await Promise.all(orders.map(refreshOrderTracking));
 
   return {
-    total: orders.length,
-    orders: orders.map(toOrderSummary),
+    total: refreshedOrders.length,
+    orders: refreshedOrders.map(toOrderSummary),
   };
 };
 
@@ -365,7 +532,40 @@ export const getOrderDetail = async ({ userId, orderId }) => {
     throw new HttpError(404, "Pedido no encontrado.", "ORDER_NOT_FOUND");
   }
 
+  const refreshedOrder = await refreshOrderTracking(order);
+
   return {
-    order: toOrderDetail(order),
+    order: toOrderDetail(refreshedOrder),
+  };
+};
+
+export const getOrderTracking = async ({ userId, orderId }) => {
+  const order = await prisma.order.findFirst({
+    where: {
+      id: orderId,
+      userId,
+    },
+    include: orderInclude,
+  });
+
+  if (!order) {
+    throw new HttpError(404, "Pedido no encontrado.", "ORDER_NOT_FOUND");
+  }
+
+  const refreshedOrder = await refreshOrderTracking(order);
+  const detail = toOrderDetail(refreshedOrder);
+
+  return {
+    tracking: {
+      orderId: detail.id,
+      orderNumber: detail.orderNumber,
+      status: detail.status,
+      statusLabel: detail.statusLabel,
+      city: TRACKING_CITY,
+      liveTracking: detail.liveTracking,
+      steps: detail.tracking,
+      statusHistory: detail.statusHistory,
+      lastUpdatedAt: detail.liveTracking.updatedAt || refreshedOrder.updatedAt,
+    },
   };
 };

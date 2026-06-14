@@ -1,6 +1,6 @@
 # RepDeli Backend (Expo + Prisma + SQLite)
 
-Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `ACC-03` (cerrar sesion), `CAT-01` (catalogo de productos y busqueda) y `PED-01` (confirmar pedido), pensado para consumo desde Expo.
+Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `ACC-03` (cerrar sesion), `CAT-01` (catalogo de productos y busqueda), `PED-01` (confirmar pedido) y `PED-02` (seguimiento en tiempo real), pensado para consumo desde Expo.
 
 ## Stack
 
@@ -82,7 +82,7 @@ npm run dev:expo
 3. Vuelve e inicia sesion con el mismo correo y contrasena.
 4. En dashboard entra a `Catalogo de productos (CAT-01)` y prueba busqueda/filtros/detalle.
 5. Agrega productos al carrito, completa direccion/metodo de pago y confirma el pedido (`PED-01`).
-6. Entra a `Mis pedidos` para revisar historial y seguimiento.
+6. Entra a `Mis pedidos` para revisar historial y seguimiento en tiempo real (`PED-02`).
 7. Revisa el correo de la cuenta registrada: debe llegar bienvenida y, al comprar, resumen del pedido.
 8. Prueba `Cerrar sesion`.
 
@@ -168,6 +168,7 @@ Base URL: `http://localhost:<PORT>/api/v1`
 - `POST /orders`
 - `GET /orders?userId=<USER_ID>`
 - `GET /orders/:orderId?userId=<USER_ID>`
+- `GET /orders/:orderId/tracking?userId=<USER_ID>`
 
 ### Body de `POST /orders`
 
@@ -195,8 +196,31 @@ Validaciones principales:
 - Debe existir un metodo de pago: `EFECTIVO`, `TARJETA` o `TRANSFERENCIA`.
 - El carrito debe incluir al menos un producto.
 - Se valida que los productos existan, esten activos y tengan stock suficiente.
-- Al confirmar, se genera un identificador unico del pedido, se descuenta stock y se guarda el estado inicial `CONFIRMADO`.
+- Al confirmar, se genera un identificador unico del pedido, se descuenta stock y se guarda el estado inicial `RECIBIDO`.
 - Al confirmar, se envia un correo con numero de pedido, estado, direccion, metodo de pago, entrega estimada, productos y total.
+
+## Seguimiento en tiempo real (PED-02)
+
+El seguimiento usa modo `ANTOFAGASTA_SIMULADO`: una ruta controlada dentro de Antofagasta, sin depender de Google Maps ni API keys externas.
+
+Etapas visibles:
+
+- `RECIBIDO`: pedido recibido.
+- `EN_PREPARACION`: pedido en preparacion.
+- `DESPACHADO`: pedido despachado.
+- `EN_CAMINO`: repartidor en camino.
+- `ENTREGADO`: pedido entregado.
+
+El frontend consulta `GET /orders/:orderId/tracking?userId=<USER_ID>` cada 5 segundos desde el detalle del pedido. La respuesta incluye:
+
+- estado actual y etiqueta visible.
+- historial de estados.
+- sector actual del repartidor.
+- coordenadas simuladas en Antofagasta.
+- progreso de ruta.
+- ultima actualizacion.
+
+Si no hay ubicacion disponible, la app muestra el ultimo estado valido y un mensaje claro.
 
 ## Correos automaticos
 
@@ -215,6 +239,6 @@ Si Gmail no esta configurado o falla el envio, la operacion principal no se canc
 
 ## Expo frontend incluido
 
-Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login, cierre de sesion, catalogo CAT-01, carrito, confirmacion de pedido PED-01, historial y seguimiento conectado a la API.
+Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login, cierre de sesion, catalogo CAT-01, carrito, confirmacion de pedido PED-01, historial y seguimiento PED-02 conectado a la API.
 
 La app detecta automaticamente la IP host de Expo para conectarse al backend.

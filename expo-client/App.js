@@ -2157,10 +2157,107 @@ const OrdersScreen = ({ orders, loading, onRefresh, onOpenOrder, onBack }) => (
   </ScrollView>
 );
 
+const TrackingMapPreview = ({ tracking, statusLabel }) => {
+  const progress = Math.max(
+    0,
+    Math.min(Number(tracking?.routeProgress || 0), 100),
+  );
+  const hasLocation =
+    typeof tracking?.latitude === "number" &&
+    typeof tracking?.longitude === "number";
+  const driverLeft = `${Math.max(10, Math.min(progress, 84))}%`;
+
+  return (
+    <View style={styles.liveTrackingCard}>
+      <View style={styles.liveTrackingHeader}>
+        <View>
+          <Text style={styles.sectionTitle}>Ubicacion del repartidor</Text>
+          <Text style={styles.orderMeta}>
+            {tracking?.city || "Antofagasta"} - {statusLabel || "Estado actual"}
+          </Text>
+        </View>
+        <View
+          style={[
+            styles.liveBadge,
+            !tracking?.available && styles.liveBadgeMuted,
+          ]}
+        >
+          <Text style={styles.liveBadgeText}>
+            {tracking?.available ? "En vivo" : "Ultimo estado"}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.simulatedMap}>
+        <View style={styles.mapRouteLine} />
+        <View style={[styles.mapRouteProgress, { width: `${progress}%` }]} />
+        <View style={styles.mapOriginPin}>
+          <MaterialCommunityIcons name="warehouse" size={18} color="#0b1f29" />
+        </View>
+        <View style={[styles.mapDriverPin, { left: driverLeft }]}>
+          <MaterialCommunityIcons name="bike-fast" size={24} color="#0b1f29" />
+        </View>
+        <View style={styles.mapDestinationPin}>
+          <MaterialCommunityIcons name="home-map-marker" size={18} color="#0b1f29" />
+        </View>
+        <Text style={styles.mapSectorLabel}>
+          {tracking?.sector || "Sin ubicacion disponible"}
+        </Text>
+      </View>
+
+      <View style={styles.liveTrackingGrid}>
+        <View style={styles.liveMetric}>
+          <Text style={styles.cartTotalLabel}>Sector</Text>
+          <Text style={styles.liveMetricValue}>
+            {tracking?.sector || "No disponible"}
+          </Text>
+        </View>
+        <View style={styles.liveMetric}>
+          <Text style={styles.cartTotalLabel}>Progreso</Text>
+          <Text style={styles.liveMetricValue}>{progress}%</Text>
+        </View>
+      </View>
+
+      {hasLocation ? (
+        <Text style={styles.orderMeta}>
+          Coordenadas: {tracking.latitude.toFixed(6)},{" "}
+          {tracking.longitude.toFixed(6)}
+        </Text>
+      ) : null}
+      <Text style={styles.orderMeta}>
+        Ultima actualizacion: {formatDateTime(tracking?.updatedAt)}
+      </Text>
+      <Text style={styles.trackingMessage}>
+        {tracking?.message ||
+          "Seguimiento en tiempo real no disponible. Mostrando ultimo estado valido."}
+      </Text>
+    </View>
+  );
+};
+
 const OrderDetailScreen = ({ session, orderId, onBack }) => {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+
+  const applyTrackingUpdate = (trackingPayload) => {
+    if (!trackingPayload) return;
+
+    setOrder((currentOrder) => {
+      if (!currentOrder) return currentOrder;
+
+      return {
+        ...currentOrder,
+        status: trackingPayload.status,
+        statusLabel: trackingPayload.statusLabel,
+        tracking: trackingPayload.steps || currentOrder.tracking,
+        liveTracking:
+          trackingPayload.liveTracking || currentOrder.liveTracking,
+        statusHistory:
+          trackingPayload.statusHistory || currentOrder.statusHistory,
+      };
+    });
+  };
 
   const loadOrder = async () => {
     if (!session?.user?.id || !orderId) return;
@@ -2185,8 +2282,47 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
     }
   };
 
+  const loadTracking = async ({ silent = false } = {}) => {
+    if (!session?.user?.id || !orderId) return;
+
+    if (!silent) {
+      setLoading(true);
+    }
+
+    try {
+      const data = await callApi({
+        endpoint: `/orders/${orderId}/tracking?userId=${encodeURIComponent(
+          session.user.id,
+        )}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      applyTrackingUpdate(data?.tracking);
+      setErrorMessage("");
+    } catch (error) {
+      if (!silent) {
+        setErrorMessage(error.message || "No se pudo cargar el seguimiento.");
+      }
+    } finally {
+      if (!silent) {
+        setLoading(false);
+      }
+    }
+  };
+
   useEffect(() => {
     loadOrder();
+  }, [orderId, session?.user?.id]);
+
+  useEffect(() => {
+    if (!session?.user?.id || !orderId) return undefined;
+
+    const intervalId = setInterval(() => {
+      loadTracking({ silent: true });
+    }, 5000);
+
+    return () => clearInterval(intervalId);
   }, [orderId, session?.user?.id]);
 
   return (
@@ -2203,7 +2339,7 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
             Estado actual y resumen del pedido.
           </Text>
         </View>
-        <Pressable style={styles.headerBackShortcut} onPress={loadOrder}>
+        <Pressable style={styles.headerBackShortcut} onPress={() => loadTracking()}>
           {loading ? (
             <ActivityIndicator color="#9fe3d8" />
           ) : (
@@ -2236,6 +2372,11 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
               {formatPrice(order.totals?.total || 0, order.totals?.currency)}
             </Text>
           </View>
+
+          <TrackingMapPreview
+            tracking={order.liveTracking}
+            statusLabel={order.statusLabel}
+          />
 
           <Text style={styles.sectionTitle}>Estados del pedido</Text>
           {order.tracking?.map((step) => (
@@ -4215,6 +4356,134 @@ const styles = StyleSheet.create({
     color: "#90fff9",
     fontSize: 12,
     fontWeight: "900",
+  },
+  liveTrackingCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+  },
+  liveTrackingHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 12,
+  },
+  liveBadge: {
+    borderRadius: 999,
+    backgroundColor: "#20b2aa",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  liveBadgeMuted: {
+    backgroundColor: "#3f6378",
+  },
+  liveBadgeText: {
+    color: "#0b1f29",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  simulatedMap: {
+    height: 150,
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    borderRadius: 14,
+    backgroundColor: "#0f2635",
+    marginBottom: 12,
+    overflow: "hidden",
+    justifyContent: "center",
+  },
+  mapRouteLine: {
+    position: "absolute",
+    left: "12%",
+    right: "12%",
+    top: "50%",
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: "#28495c",
+  },
+  mapRouteProgress: {
+    position: "absolute",
+    left: "12%",
+    top: "50%",
+    height: 6,
+    maxWidth: "76%",
+    borderRadius: 999,
+    backgroundColor: "#20b2aa",
+  },
+  mapOriginPin: {
+    position: "absolute",
+    left: "8%",
+    top: "42%",
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#9fe3d8",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mapDriverPin: {
+    position: "absolute",
+    left: "48%",
+    top: "34%",
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: "#20b2aa",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 3,
+    borderColor: "#dff5f2",
+  },
+  mapDestinationPin: {
+    position: "absolute",
+    right: "8%",
+    top: "42%",
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "#ffd38a",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  mapSectorLabel: {
+    position: "absolute",
+    left: 12,
+    right: 12,
+    bottom: 12,
+    color: "#f6fbff",
+    fontSize: 14,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  liveTrackingGrid: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 8,
+  },
+  liveMetric: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#10293a",
+    borderRadius: 12,
+    padding: 10,
+  },
+  liveMetricValue: {
+    color: "#f6fbff",
+    fontSize: 15,
+    fontWeight: "900",
+    marginTop: 5,
+  },
+  trackingMessage: {
+    color: "#9fe3d8",
+    fontSize: 13,
+    fontWeight: "800",
+    marginTop: 8,
+    lineHeight: 18,
   },
   trackingStep: {
     borderWidth: 1,

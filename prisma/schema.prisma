@@ -152,10 +152,10 @@ model Favorite {
 }
 
 model Order {
-  id                       String   @id @default(cuid())
-  orderNumber              String   @unique
+  id                       String    @id @default(cuid())
+  orderNumber              String    @unique
   userId                   String
-  status                   String   @default("CONFIRMADO")
+  status                   String    @default("RECIBIDO")
   deliveryAddress          String
   paymentMethod            String
   contactName              String?
@@ -163,14 +163,19 @@ model Order {
   contactEmail             String?
   notes                    String?
   subtotal                 Int
-  deliveryFee              Int      @default(0)
+  deliveryFee              Int       @default(0)
   total                    Int
-  currency                 String   @default("CLP")
+  currency                 String    @default("CLP")
   estimatedDeliveryMinutes Int
   estimatedDeliveryAt      DateTime
-  confirmedAt              DateTime @default(now())
-  createdAt                DateTime @default(now())
-  updatedAt                DateTime @updatedAt
+  trackingAvailable        Boolean   @default(true)
+  driverLatitude           Float?
+  driverLongitude          Float?
+  driverSector             String?
+  driverUpdatedAt          DateTime?
+  confirmedAt              DateTime  @default(now())
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
 
   user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
   items         OrderItem[]

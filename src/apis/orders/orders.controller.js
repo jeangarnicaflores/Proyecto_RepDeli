@@ -1,6 +1,7 @@
 import {
   createOrder,
   getOrderDetail,
+  getOrderTracking,
   listOrders,
 } from "./orders.service.js";
 import {
@@ -36,6 +37,19 @@ export const getOrderDetailController = async (req, res, next) => {
       query: req.query,
     });
     const result = await getOrderDetail(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getOrderTrackingController = async (req, res, next) => {
+  try {
+    const payload = validateOrderDetailPayload({
+      params: req.params,
+      query: req.query,
+    });
+    const result = await getOrderTracking(payload);
     res.json({ ok: true, data: result });
   } catch (error) {
     next(error);
