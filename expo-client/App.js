@@ -736,6 +736,7 @@ const DashboardScreen = ({
     <View style={styles.profileDivider} />
 
     <View style={styles.profileQuickGrid}>
+      <ProfileQuickAction icon="view-grid-outline" label="Catalogo" onPress={onGoCatalog} />
       <ProfileQuickAction icon="cube-outline" label="Mis pedidos" onPress={onGoOrders} />
       <ProfileQuickAction
         icon="cart-outline"
@@ -4976,11 +4977,13 @@ const styles = StyleSheet.create({
   },
   profileQuickGrid: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginBottom: 18,
   },
   profileQuickAction: {
-    flex: 1,
+    flexBasis: "48%",
+    flexGrow: 1,
     minHeight: 64,
     borderWidth: 1,
     borderColor: "#2d4155",
