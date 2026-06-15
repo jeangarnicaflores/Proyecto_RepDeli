@@ -3255,7 +3255,7 @@ const NotificationCard = ({ item, onPress }) => (
   </Pressable>
 );
 
-const NotificationsScreen = ({ session, onBack }) => {
+const NotificationsScreen = ({ session, onBack, onOpenOrder }) => {
   const [notifications, setNotifications] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -3336,33 +3336,41 @@ const NotificationsScreen = ({ session, onBack }) => {
       (item) => item.id === notificationId,
     );
 
-    if (!notification?.unread) return;
+    if (!notification) return;
 
-    setNotifications((current) =>
-      current.map((item) =>
-        item.id === notificationId ? { ...item, unread: false } : item,
-      ),
-    );
-
-    try {
-      await callApi({
-        endpoint: `/notifications/${notificationId}/read?userId=${encodeURIComponent(
-          session.user.id,
-        )}`,
-        method: "PATCH",
-        token: session?.accessToken,
-      });
-    } catch (error) {
-      Alert.alert(
-        "Error",
-        error.message || "No se pudo marcar la notificacion como leida.",
-      );
-
+    if (notification.unread) {
       setNotifications((current) =>
         current.map((item) =>
-          item.id === notificationId ? { ...item, unread: true } : item,
+          item.id === notificationId ? { ...item, unread: false } : item,
         ),
       );
+
+      try {
+        await callApi({
+          endpoint: `/notifications/${notificationId}/read?userId=${encodeURIComponent(
+            session.user.id,
+          )}`,
+          method: "PATCH",
+          token: session?.accessToken,
+        });
+      } catch (error) {
+        Alert.alert(
+          "Error",
+          error.message || "No se pudo marcar la notificacion como leida.",
+        );
+
+        setNotifications((current) =>
+          current.map((item) =>
+            item.id === notificationId ? { ...item, unread: true } : item,
+          ),
+        );
+
+        return;
+      }
+    }
+
+    if (notification.orderId) {
+      onOpenOrder(notification.orderId);
     }
   };
 
@@ -3845,7 +3853,11 @@ export default function App() {
       ) : null}
 
       {screen === "notifications" ? (
-        <NotificationsScreen session={session} onBack={goDashboard} />
+        <NotificationsScreen
+          session={session}
+          onBack={goDashboard}
+          onOpenOrder={openOrderDetail}
+        />
       ) : null}
 
       {screen === "catalog" ? (
