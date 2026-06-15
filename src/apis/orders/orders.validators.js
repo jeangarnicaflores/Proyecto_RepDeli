@@ -207,3 +207,45 @@ export const validateOrderDetailPayload = ({ params, query }) => ({
   ...validateOrderIdParams(params),
   ...validateListOrdersQuery(query),
 });
+
+const ORDER_STATUSES = new Set([
+  "PENDIENTE",
+  "RECIBIDO",
+  "EN_PREPARACION",
+  "DESPACHADO",
+  "EN_CAMINO",
+  "ENTREGADO",
+  "CANCELADO",
+]);
+
+export const validateUpdateOrderStatusPayload = ({ params, query, body }) => {
+  const basePayload = validateOrderDetailPayload({ params, query });
+
+  const status = asRequiredText(
+    body?.status,
+    "el estado del pedido",
+    "ORDER_STATUS_REQUIRED",
+  ).toUpperCase();
+
+  if (!ORDER_STATUSES.has(status)) {
+    throw new HttpError(
+      400,
+      "El estado del pedido no es valido.",
+      "INVALID_ORDER_STATUS",
+    );
+  }
+
+  const message = asBoundedText({
+    value: body?.message,
+    fieldName: "El mensaje del estado",
+    errorCode: "INVALID_STATUS_MESSAGE",
+    min: 1,
+    max: 180,
+  });
+
+  return {
+    ...basePayload,
+    status,
+    message,
+  };
+};

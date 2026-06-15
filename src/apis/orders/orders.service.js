@@ -8,33 +8,71 @@ const DELIVERY_FEE = 0;
 const TRACKING_CITY = "Antofagasta";
 const TRACKING_MODE = "ANTOFAGASTA_SIMULADO";
 
-const ORDER_STEPS = [
-  {
-    status: "RECIBIDO",
+const ORDER_STATES = {
+  PENDIENTE: {
+    label: "Pendiente",
+    description: "El pedido fue creado y está pendiente de confirmación.",
+  },
+  RECIBIDO: {
     label: "Pedido recibido",
     description: "Recibimos tu pedido y estamos validando el despacho.",
   },
-  {
-    status: "EN_PREPARACION",
+  EN_PREPARACION: {
     label: "Pedido en preparacion",
     description: "El pedido esta siendo preparado para despacho.",
   },
-  {
-    status: "DESPACHADO",
+  DESPACHADO: {
     label: "Pedido despachado",
     description: "El pedido salio del punto de preparacion.",
   },
-  {
-    status: "EN_CAMINO",
+  EN_CAMINO: {
     label: "En camino",
     description: "El repartidor va camino a la direccion indicada.",
   },
-  {
-    status: "ENTREGADO",
+  ENTREGADO: {
     label: "Entregado",
     description: "El pedido fue entregado correctamente.",
   },
+  CANCELADO: {
+    label: "Cancelado",
+    description: "El pedido fue cancelado.",
+  },
+};
+
+const ORDER_STEPS = [
+  {
+    status: "RECIBIDO",
+    ...ORDER_STATES.RECIBIDO,
+  },
+  {
+    status: "EN_PREPARACION",
+    ...ORDER_STATES.EN_PREPARACION,
+  },
+  {
+    status: "DESPACHADO",
+    ...ORDER_STATES.DESPACHADO,
+  },
+  {
+    status: "EN_CAMINO",
+    ...ORDER_STATES.EN_CAMINO,
+  },
+  {
+    status: "ENTREGADO",
+    ...ORDER_STATES.ENTREGADO,
+  },
 ];
+
+const VALID_ORDER_STATUSES = new Set(Object.keys(ORDER_STATES));
+
+const ORDER_STATUS_TRANSITIONS = {
+  PENDIENTE: new Set(["RECIBIDO", "CANCELADO"]),
+  RECIBIDO: new Set(["EN_PREPARACION", "CANCELADO"]),
+  EN_PREPARACION: new Set(["DESPACHADO", "CANCELADO"]),
+  DESPACHADO: new Set(["EN_CAMINO", "CANCELADO"]),
+  EN_CAMINO: new Set(["ENTREGADO", "CANCELADO"]),
+  ENTREGADO: new Set([]),
+  CANCELADO: new Set([]),
+};
 
 const LEGACY_STATUS_MAP = {
   CONFIRMADO: "RECIBIDO",
@@ -130,6 +168,57 @@ const estimateDeliveryMinutes = (items) => {
 
 const normalizeOrderStatus = (status) => LEGACY_STATUS_MAP[status] || status;
 
+const assertValidOrderStatus = (status) => {
+  const normalizedStatus = normalizeOrderStatus(status);
+
+  if (!VALID_ORDER_STATUSES.has(normalizedStatus)) {
+    throw new HttpError(
+      400,
+      "El estado del pedido no es valido.",
+      "INVALID_ORDER_STATUS",
+      { status },
+    );
+  }
+
+  return normalizedStatus;
+};
+
+const assertValidStatusTransition = ({ currentStatus, nextStatus }) => {
+  const current = assertValidOrderStatus(currentStatus);
+  const next = assertValidOrderStatus(nextStatus);
+
+  if (current === next) {
+    throw new HttpError(
+      409,
+      "El pedido ya se encuentra en ese estado.",
+      "ORDER_STATUS_ALREADY_SET",
+    );
+  }
+
+  const allowedNextStatuses = ORDER_STATUS_TRANSITIONS[current] || new Set();
+
+  if (!allowedNextStatuses.has(next)) {
+    throw new HttpError(
+      409,
+      `No se puede cambiar el pedido desde ${current} a ${next}.`,
+      "INVALID_ORDER_STATUS_TRANSITION",
+      { currentStatus: current, nextStatus: next },
+    );
+  }
+
+  return next;
+};
+
+const getOrderStatusLabel = (status) => {
+  const normalizedStatus = normalizeOrderStatus(status);
+
+  return (
+    ORDER_STATES[normalizedStatus]?.label ||
+    getOrderStep(normalizedStatus)?.label ||
+    normalizedStatus
+  );
+};
+
 const getOrderStep = (status) =>
   ORDER_STEPS.find((step) => step.status === normalizeOrderStatus(status));
 
@@ -166,9 +255,9 @@ const buildLiveTracking = (order) => {
     longitude: order.driverLongitude,
     updatedAt: order.driverUpdatedAt,
     routeProgress:
-      ANTOFAGASTA_ROUTE.find(
-        (point) => point.sector === order.driverSector,
-      )?.progress || (normalizeOrderStatus(order.status) === "ENTREGADO" ? 100 : 0),
+      ANTOFAGASTA_ROUTE.find((point) => point.sector === order.driverSector)
+        ?.progress ||
+      (normalizeOrderStatus(order.status) === "ENTREGADO" ? 100 : 0),
     message:
       order.trackingAvailable === false
         ? "Seguimiento en tiempo real no disponible. Mostrando ultimo estado valido."
@@ -180,12 +269,41 @@ const buildLiveTracking = (order) => {
 
 const buildTracking = (order) => {
   const normalizedStatus = normalizeOrderStatus(order.status);
+
+  if (normalizedStatus === "CANCELADO") {
+    const cancelHistory = order.statusHistory.find(
+      (entry) => normalizeOrderStatus(entry.status) === "CANCELADO",
+    );
+
+    return [
+      ...ORDER_STEPS.map((step) => ({
+        ...step,
+        completed: false,
+        current: false,
+        date: null,
+        message: null,
+      })),
+      {
+        status: "CANCELADO",
+        ...ORDER_STATES.CANCELADO,
+        completed: true,
+        current: true,
+        date: cancelHistory?.createdAt || order.updatedAt,
+        message: cancelHistory?.message || "Pedido cancelado.",
+      },
+    ];
+  }
+
   const currentIndex = Math.max(
     ORDER_STEPS.findIndex((step) => step.status === normalizedStatus),
     0,
   );
+
   const historyByStatus = new Map(
-    order.statusHistory.map((entry) => [normalizeOrderStatus(entry.status), entry]),
+    order.statusHistory.map((entry) => [
+      normalizeOrderStatus(entry.status),
+      entry,
+    ]),
   );
 
   return ORDER_STEPS.map((step, index) => {
@@ -225,9 +343,7 @@ const toOrderSummary = (order) => ({
   id: order.id,
   orderNumber: order.orderNumber,
   status: normalizeOrderStatus(order.status),
-  statusLabel:
-    getOrderStep(order.status)?.label ||
-    order.status,
+  statusLabel: getOrderStatusLabel(order.status),
   deliveryAddress: order.deliveryAddress,
   paymentMethod: order.paymentMethod,
   paymentMethodLabel:
@@ -342,7 +458,9 @@ export const createOrder = async ({
         vendor: true,
       },
     });
-    const productsById = new Map(products.map((product) => [product.id, product]));
+    const productsById = new Map(
+      products.map((product) => [product.id, product]),
+    );
     const estimatedDeliveryMinutes = estimateDeliveryMinutes(items);
     const estimatedDeliveryAt = new Date(
       Date.now() + estimatedDeliveryMinutes * 60 * 1000,
@@ -461,6 +579,12 @@ export const createOrder = async ({
 };
 
 const refreshOrderTracking = async (order) => {
+  const currentStatus = normalizeOrderStatus(order.status);
+
+  if (currentStatus === "CANCELADO" || currentStatus === "ENTREGADO") {
+    return order;
+  }
+
   const trackingPoint = getSimulatedTrackingPoint(order);
 
   if (!trackingPoint) {
@@ -468,7 +592,6 @@ const refreshOrderTracking = async (order) => {
   }
 
   const nextStatus = trackingPoint.status;
-  const currentStatus = normalizeOrderStatus(order.status);
   const statusChanged = nextStatus !== currentStatus;
   const locationChanged =
     order.driverLatitude !== trackingPoint.latitude ||
@@ -569,5 +692,52 @@ export const getOrderTracking = async ({ userId, orderId }) => {
       statusHistory: detail.statusHistory,
       lastUpdatedAt: detail.liveTracking.updatedAt || refreshedOrder.updatedAt,
     },
+  };
+};
+
+export const updateOrderStatus = async ({
+  userId,
+  orderId,
+  status,
+  message,
+}) => {
+  const order = await prisma.order.findFirst({
+    where: {
+      id: orderId,
+      userId,
+    },
+    include: orderInclude,
+  });
+
+  if (!order) {
+    throw new HttpError(404, "Pedido no encontrado.", "ORDER_NOT_FOUND");
+  }
+
+  const nextStatus = assertValidStatusTransition({
+    currentStatus: order.status,
+    nextStatus: status,
+  });
+
+  const updatedOrder = await prisma.order.update({
+    where: { id: order.id },
+    data: {
+      status: nextStatus,
+      trackingAvailable:
+        nextStatus === "CANCELADO" ? false : order.trackingAvailable,
+      statusHistory: {
+        create: {
+          status: nextStatus,
+          message:
+            message ||
+            `${getOrderStatusLabel(nextStatus)}: estado actualizado correctamente.`,
+        },
+      },
+    },
+    include: orderInclude,
+  });
+
+  return {
+    message: "Estado del pedido actualizado correctamente.",
+    order: toOrderDetail(updatedOrder),
   };
 };

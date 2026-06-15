@@ -19,7 +19,7 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
-const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3000";
 const CONFIGURED_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
 const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 10000);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
@@ -37,7 +37,9 @@ const getNotificationsModule = () => {
 };
 
 const normalizeApiBaseUrl = (url) => {
-  const trimmedUrl = String(url || "").trim().replace(/\/+$/, "");
+  const trimmedUrl = String(url || "")
+    .trim()
+    .replace(/\/+$/, "");
 
   if (!trimmedUrl) {
     return "";
@@ -667,7 +669,9 @@ const PreferenceRow = ({
   onValueChange,
 }) => (
   <View style={styles.preferenceRow}>
-    <View style={[styles.preferenceIconBox, { backgroundColor: `${iconColor}26` }]}>
+    <View
+      style={[styles.preferenceIconBox, { backgroundColor: `${iconColor}26` }]}
+    >
       <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
     </View>
     <View style={styles.preferenceRowCopy}>
@@ -709,7 +713,10 @@ const DashboardScreen = ({
 
       <View style={styles.profileAvatarOuter}>
         {session?.user?.photoUrl ? (
-          <Image source={{ uri: session.user.photoUrl }} style={styles.profileAvatarImage} />
+          <Image
+            source={{ uri: session.user.photoUrl }}
+            style={styles.profileAvatarImage}
+          />
         ) : (
           <View style={styles.profileAvatarFallback}>
             <MaterialCommunityIcons name="account" size={58} color="#e7f7f4" />
@@ -717,7 +724,9 @@ const DashboardScreen = ({
         )}
       </View>
 
-      <Text style={styles.profileName}>{session?.user?.name || "Jean Garnica"}</Text>
+      <Text style={styles.profileName}>
+        {session?.user?.name || "Jean Garnica"}
+      </Text>
       <Text style={styles.profileEmail}>
         {session?.user?.email || "jean.garnica@alumnos.ucn.cl"}
       </Text>
@@ -736,20 +745,36 @@ const DashboardScreen = ({
     <View style={styles.profileDivider} />
 
     <View style={styles.profileQuickGrid}>
-      <ProfileQuickAction icon="view-grid-outline" label="Catalogo" onPress={onGoCatalog} />
-      <ProfileQuickAction icon="cube-outline" label="Mis pedidos" onPress={onGoOrders} />
+      <ProfileQuickAction
+        icon="view-grid-outline"
+        label="Catalogo"
+        onPress={onGoCatalog}
+      />
+      <ProfileQuickAction
+        icon="cube-outline"
+        label="Mis pedidos"
+        onPress={onGoOrders}
+      />
       <ProfileQuickAction
         icon="cart-outline"
         label={`Carrito${cartCount ? ` (${cartCount})` : ""}`}
         onPress={onGoCart}
       />
-      <ProfileQuickAction icon="heart-outline" label="Favoritos" onPress={onGoFavorites} />
+      <ProfileQuickAction
+        icon="heart-outline"
+        label="Favoritos"
+        onPress={onGoFavorites}
+      />
     </View>
 
     <View style={styles.profileDivider} />
 
     <ProfileSectionTitle>Cuenta</ProfileSectionTitle>
-    <ProfileMenuItem icon="account-edit-outline" label="Editar perfil" onPress={onGoProfile} />
+    <ProfileMenuItem
+      icon="account-edit-outline"
+      label="Editar perfil"
+      onPress={onGoProfile}
+    />
     <ProfileMenuItem
       icon="map-marker-outline"
       label="Direcciones"
@@ -759,7 +784,11 @@ const DashboardScreen = ({
     />
 
     <ProfileSectionTitle>Seguridad</ProfileSectionTitle>
-    <ProfileMenuItem icon="lock-outline" label="Cambiar contrasena" onPress={onGoChangePassword} />
+    <ProfileMenuItem
+      icon="lock-outline"
+      label="Cambiar contrasena"
+      onPress={onGoChangePassword}
+    />
 
     <ProfileSectionTitle>Preferencias</ProfileSectionTitle>
     <ProfileMenuItem
@@ -1582,7 +1611,6 @@ const CatalogScreen = ({
           <Text style={styles.secondaryButtonText}>Siguiente</Text>
         </Pressable>
       </View>
-
     </ScrollView>
   );
 };
@@ -2179,9 +2207,7 @@ const OrderSuccessScreen = ({
         <Text style={styles.orderMeta}>
           Entrega estimada: {formatDateTime(order.estimatedDeliveryAt)}
         </Text>
-        <Text style={styles.orderMeta}>
-          Direccion: {order.deliveryAddress}
-        </Text>
+        <Text style={styles.orderMeta}>Direccion: {order.deliveryAddress}</Text>
         <Text style={styles.orderMeta}>
           Comprobante: {order.contact?.email || "Sin correo registrado"}
         </Text>
@@ -2316,7 +2342,11 @@ const TrackingMapPreview = ({ tracking, statusLabel }) => {
           <MaterialCommunityIcons name="bike-fast" size={24} color="#0b1f29" />
         </View>
         <View style={styles.mapDestinationPin}>
-          <MaterialCommunityIcons name="home-map-marker" size={18} color="#0b1f29" />
+          <MaterialCommunityIcons
+            name="home-map-marker"
+            size={18}
+            color="#0b1f29"
+          />
         </View>
         <Text style={styles.mapSectorLabel}>
           {tracking?.sector || "Sin ubicacion disponible"}
@@ -2357,6 +2387,7 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
+  const [cancelling, setCancelling] = useState(false);
 
   const applyTrackingUpdate = (trackingPayload) => {
     if (!trackingPayload) return;
@@ -2369,8 +2400,7 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
         status: trackingPayload.status,
         statusLabel: trackingPayload.statusLabel,
         tracking: trackingPayload.steps || currentOrder.tracking,
-        liveTracking:
-          trackingPayload.liveTracking || currentOrder.liveTracking,
+        liveTracking: trackingPayload.liveTracking || currentOrder.liveTracking,
         statusHistory:
           trackingPayload.statusHistory || currentOrder.statusHistory,
       };
@@ -2428,6 +2458,63 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
       }
     }
   };
+  const canCancelOrder = Boolean(
+    order &&
+    order.status !== "ENTREGADO" &&
+    order.status !== "CANCELADO" &&
+    !cancelling,
+  );
+
+  const cancelOrder = () => {
+    if (!order?.id || !session?.user?.id || !canCancelOrder) return;
+
+    Alert.alert(
+      "Cancelar pedido",
+      "¿Seguro que deseas cancelar este pedido? Esta acción quedará registrada en el historial.",
+      [
+        {
+          text: "No",
+          style: "cancel",
+        },
+        {
+          text: "Sí, cancelar",
+          style: "destructive",
+          onPress: async () => {
+            setCancelling(true);
+
+            try {
+              const data = await callApi({
+                endpoint: `/orders/${order.id}/status?userId=${encodeURIComponent(
+                  session.user.id,
+                )}`,
+                method: "PATCH",
+                token: session?.accessToken,
+                body: {
+                  status: "CANCELADO",
+                  message:
+                    "Pedido cancelado por el usuario desde la aplicación.",
+                },
+              });
+
+              setOrder(data?.order || null);
+
+              Alert.alert(
+                "Pedido cancelado",
+                "El pedido fue cancelado correctamente.",
+              );
+            } catch (error) {
+              Alert.alert(
+                "No se pudo cancelar",
+                error.message || "El pedido no pudo ser cancelado.",
+              );
+            } finally {
+              setCancelling(false);
+            }
+          },
+        },
+      ],
+    );
+  };
 
   useEffect(() => {
     loadOrder();
@@ -2457,7 +2544,10 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
             Estado actual y resumen del pedido.
           </Text>
         </View>
-        <Pressable style={styles.headerBackShortcut} onPress={() => loadTracking()}>
+        <Pressable
+          style={styles.headerBackShortcut}
+          onPress={() => loadTracking()}
+        >
           {loading ? (
             <ActivityIndicator color="#9fe3d8" />
           ) : (
@@ -2490,7 +2580,31 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
               {formatPrice(order.totals?.total || 0, order.totals?.currency)}
             </Text>
           </View>
-
+          {canCancelOrder ? (
+            <Pressable
+              style={[
+                styles.secondaryButton,
+                {
+                  borderColor: "#ff6b8a",
+                  marginTop: 12,
+                  marginBottom: 12,
+                },
+                cancelling && styles.buttonDisabled,
+              ]}
+              onPress={cancelOrder}
+              disabled={cancelling}
+            >
+              {cancelling ? (
+                <ActivityIndicator color="#ffb6c1" />
+              ) : (
+                <Text
+                  style={[styles.secondaryButtonText, { color: "#ffb6c1" }]}
+                >
+                  Cancelar pedido
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
           <TrackingMapPreview
             tracking={order.liveTracking}
             statusLabel={order.statusLabel}
@@ -2526,7 +2640,10 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
           {order.items?.map((item) => (
             <View key={item.id} style={styles.cartItemCard}>
               {item.imageUrl ? (
-                <Image source={{ uri: item.imageUrl }} style={styles.cartImage} />
+                <Image
+                  source={{ uri: item.imageUrl }}
+                  style={styles.cartImage}
+                />
               ) : (
                 <View style={[styles.cartImage, styles.catalogImageFallback]}>
                   <Text style={styles.catalogMuted}>Sin imagen</Text>
@@ -2715,7 +2832,8 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
     }
 
     let finalPhotoUrl = photoUrl.trim();
-    const isRemotePhotoUrl = !finalPhotoUrl || /^https?:\/\//i.test(finalPhotoUrl);
+    const isRemotePhotoUrl =
+      !finalPhotoUrl || /^https?:\/\//i.test(finalPhotoUrl);
 
     if (!selectedPhotoDataUri && !isRemotePhotoUrl) {
       Alert.alert(
@@ -2996,7 +3114,11 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
 
       <View style={styles.preferencesSection}>
         <View style={styles.preferenceSectionHeader}>
-          <MaterialCommunityIcons name="palette-outline" size={16} color="#00d9d9" />
+          <MaterialCommunityIcons
+            name="palette-outline"
+            size={16}
+            color="#00d9d9"
+          />
           <Text style={styles.preferenceSectionTitle}>Tema visual</Text>
         </View>
         <View style={styles.preferenceThreeGrid}>
@@ -3023,7 +3145,11 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
 
       <View style={styles.preferencesSection}>
         <View style={styles.preferenceSectionHeader}>
-          <MaterialCommunityIcons name="shield-lock-outline" size={16} color="#00d9d9" />
+          <MaterialCommunityIcons
+            name="shield-lock-outline"
+            size={16}
+            color="#00d9d9"
+          />
           <Text style={styles.preferenceSectionTitle}>Privacidad</Text>
         </View>
         <View style={styles.preferenceCard}>
@@ -3048,7 +3174,11 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
 
       <View style={styles.preferencesSection}>
         <View style={styles.preferenceSectionHeader}>
-          <MaterialCommunityIcons name="bell-outline" size={16} color="#00d9d9" />
+          <MaterialCommunityIcons
+            name="bell-outline"
+            size={16}
+            color="#00d9d9"
+          />
           <Text style={styles.preferenceSectionTitle}>Notificaciones</Text>
         </View>
         <View style={styles.preferenceCard}>
@@ -3158,7 +3288,12 @@ const NotificationCard = ({ item, onPress }) => (
     ]}
     onPress={() => onPress(item.id)}
   >
-    <View style={[styles.notificationIconBox, { backgroundColor: `${item.color}26` }]}>
+    <View
+      style={[
+        styles.notificationIconBox,
+        { backgroundColor: `${item.color}26` },
+      ]}
+    >
       <MaterialCommunityIcons name={item.icon} size={21} color={item.color} />
     </View>
     <View style={styles.notificationCopy}>
@@ -3193,11 +3328,7 @@ const NotificationsScreen = ({ onBack }) => {
       <View style={styles.notificationsGroup}>
         <Text style={styles.notificationsGroupTitle}>{groupName}</Text>
         {groupItems.map((item) => (
-          <NotificationCard
-            key={item.id}
-            item={item}
-            onPress={markAsRead}
-          />
+          <NotificationCard key={item.id} item={item} onPress={markAsRead} />
         ))}
       </View>
     );
@@ -3497,7 +3628,10 @@ export default function App() {
     notes,
   }) => {
     if (!session?.user?.id) {
-      throw createAppError("Debes iniciar sesion para confirmar.", "NO_SESSION");
+      throw createAppError(
+        "Debes iniciar sesion para confirmar.",
+        "NO_SESSION",
+      );
     }
 
     const data = await callApi({
