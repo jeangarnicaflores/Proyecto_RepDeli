@@ -31,6 +31,10 @@ SESSION_SECRET="cambia-este-secreto-por-uno-largo-y-unico-32-chars-min"
 GMAIL_USER="proyectomovilesmodoserio@gmail.com"
 # Contrasena de aplicacion de Gmail.
 APP_PASSWORD_GMAIL="xxxx xxxx xxxx xxxx"
+# Cloudinary para guardar imagenes de perfil y productos.
+CLOUDINARY_CLOUD_NAME="tu-cloud-name"
+CLOUDINARY_API_KEY="tu-api-key"
+CLOUDINARY_API_SECRET="tu-api-secret"
 ```
 
 ## Uso para correr el programa
@@ -122,11 +126,18 @@ src/
       orders.controller.js
       orders.service.js
       orders.validators.js
+    uploads/
+      uploads.routes.js
+      uploads.controller.js
+      uploads.service.js
+      uploads.validators.js
   connections/
     prisma.js
   middlewares/
     error-handler.js
   utils/
+    cloudinary-service.js
+    email-service.js
     http-error.js
     security.js
 ```
@@ -233,6 +244,24 @@ La API envia correos con Gmail usando `GMAIL_USER` y `APP_PASSWORD_GMAIL`.
 - Pedido (`PED-01`): al confirmar una compra se envia un resumen/comprobante del pedido.
 
 Si Gmail no esta configurado o falla el envio, la operacion principal no se cancela: el usuario queda registrado o el pedido queda confirmado, y el backend registra el fallo en consola.
+
+## Imagenes en Cloudinary
+
+La API sube imagenes a Cloudinary usando `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET`.
+
+- `POST /uploads/profile-image`: sube foto de perfil a `proyecto_repdeli/perfiles`.
+- `POST /uploads/product-image`: sube imagen de producto a `proyecto_repdeli/productos`.
+
+Body esperado:
+
+```json
+{
+  "userId": "USER_ID",
+  "imageDataUri": "data:image/jpeg;base64,..."
+}
+```
+
+En productos puedes enviar `productId` en lugar de `userId`. La respuesta entrega `imageUrl`, que es la URL segura que se debe guardar en `photoUrl` o `imageUrl`.
 
 ## Notas para Expo
 

@@ -586,12 +586,105 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
     </ScrollView>
   );
 };
+const ProfileStatCard = ({ value, label }) => (
+  <View style={styles.profileStatCard}>
+    <Text style={styles.profileStatValue}>{value}</Text>
+    <Text style={styles.profileStatLabel}>{label}</Text>
+  </View>
+);
+
+const ProfileQuickAction = ({ icon, label, onPress }) => (
+  <Pressable style={styles.profileQuickAction} onPress={onPress}>
+    <MaterialCommunityIcons name={icon} size={22} color="#00d9d9" />
+    <Text style={styles.profileQuickActionText}>{label}</Text>
+  </Pressable>
+);
+
+const ProfileSectionTitle = ({ children }) => (
+  <Text style={styles.profileSectionTitle}>{children}</Text>
+);
+
+const ProfileMenuItem = ({
+  icon,
+  label,
+  iconColor = "#00d9d9",
+  onPress,
+  badge,
+}) => (
+  <Pressable style={styles.profileMenuItem} onPress={onPress}>
+    <View style={styles.profileMenuLeft}>
+      <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
+      <Text style={styles.profileMenuLabel}>{label}</Text>
+    </View>
+    {badge ? (
+      <View style={styles.profileMenuBadge}>
+        <Text style={styles.profileMenuBadgeText}>{badge}</Text>
+      </View>
+    ) : (
+      <MaterialCommunityIcons name="chevron-right" size={20} color="#b0b8c1" />
+    )}
+  </Pressable>
+);
+
+const ToggleSwitch = ({ value, onValueChange }) => (
+  <Pressable
+    style={[styles.toggleTrack, value && styles.toggleTrackOn]}
+    onPress={() => onValueChange(!value)}
+  >
+    <View style={[styles.toggleThumb, value && styles.toggleThumbOn]} />
+  </Pressable>
+);
+
+const PreferenceChoice = ({ icon, label, active, onPress }) => (
+  <Pressable
+    style={[styles.preferenceChoice, active && styles.preferenceChoiceActive]}
+    onPress={onPress}
+  >
+    {icon ? (
+      <MaterialCommunityIcons
+        name={icon}
+        size={20}
+        color={active ? "#0a1929" : "#ffffff"}
+      />
+    ) : null}
+    <Text
+      style={[
+        styles.preferenceChoiceText,
+        active && styles.preferenceChoiceTextActive,
+      ]}
+    >
+      {label}
+    </Text>
+  </Pressable>
+);
+
+const PreferenceRow = ({
+  icon,
+  iconColor,
+  title,
+  description,
+  value,
+  onValueChange,
+}) => (
+  <View style={styles.preferenceRow}>
+    <View style={[styles.preferenceIconBox, { backgroundColor: `${iconColor}26` }]}>
+      <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
+    </View>
+    <View style={styles.preferenceRowCopy}>
+      <Text style={styles.preferenceRowTitle}>{title}</Text>
+      <Text style={styles.preferenceRowDescription}>{description}</Text>
+    </View>
+    <ToggleSwitch value={value} onValueChange={onValueChange} />
+  </View>
+);
+
 const DashboardScreen = ({
   session,
   onLogout,
   onGoChangePassword,
   onGoProfile,
   onGoPreferences,
+  onGoNotifications,
   onGoCatalog,
   onGoFavorites,
   onGoOrders,
@@ -600,76 +693,88 @@ const DashboardScreen = ({
 }) => (
   <ScrollView
     contentContainerStyle={[
-      styles.formContainer,
+      styles.profileContainer,
       styles.scrollContentSafeBottom,
     ]}
   >
-    <View style={styles.dashboardHeader}>
-      <Text style={styles.formTitle}>Sesion activa</Text>
+    <View style={styles.profileHero}>
+      <View style={styles.profileHeroGlow} />
       <Pressable
-        style={styles.dashboardIconButton}
+        style={styles.profileSettingsButton}
         onPress={onGoPreferences}
         hitSlop={10}
       >
-        <MaterialCommunityIcons name="cog" size={30} color="#9fe3d8" />
+        <MaterialCommunityIcons name="cog-outline" size={21} color="#00d9d9" />
       </Pressable>
-    </View>
 
-    <View style={styles.userCard}>
-      {session?.user?.photoUrl ? (
-        <Image
-          source={{ uri: session.user.photoUrl }}
-          style={styles.profileImage}
-        />
-      ) : null}
-
-      <Text style={styles.userLabel}>Nombre</Text>
-      <Text style={styles.userValue}>{session?.user?.name || "-"}</Text>
-
-      <Text style={styles.userLabel}>Correo</Text>
-      <Text style={styles.userValue}>{session?.user?.email || "-"}</Text>
-
-      <Text style={styles.userLabel}>Usuario</Text>
-      <Text style={styles.userValue}>{session?.user?.role || "-"}</Text>
-
-      <Text style={styles.userLabel}>Alias</Text>
-      <Text style={styles.userValue}>{session?.user?.alias || "-"}</Text>
-
-      <Text style={styles.userLabel}>Idioma</Text>
-      <Text style={styles.userValue}>{session?.user?.language || "-"}</Text>
-
-      <Text style={styles.userLabel}>Tema</Text>
-      <Text style={styles.userValue}>{session?.user?.theme || "-"}</Text>
-    </View>
-
-    <Pressable style={styles.primaryButton} onPress={onGoChangePassword}>
-      <Text style={styles.primaryButtonText}>Cambiar contrasena</Text>
-    </Pressable>
-
-    <Pressable style={styles.primaryButton} onPress={onGoProfile}>
-      <Text style={styles.primaryButtonText}>Configurar perfil</Text>
-    </Pressable>
-
-    <Pressable style={styles.primaryButton} onPress={onGoCatalog}>
-      <Text style={styles.primaryButtonText}>Catalogo de productos</Text>
-    </Pressable>
-    <Pressable style={styles.primaryButton} onPress={onGoFavorites}>
-      <Text style={styles.primaryButtonText}>Favoritos</Text>
-    </Pressable>
-
-    <Pressable style={styles.primaryButton} onPress={onGoOrders}>
-      <Text style={styles.primaryButtonText}>Mis pedidos</Text>
-    </Pressable>
-
-    <Pressable style={styles.secondaryButton} onPress={onGoCart}>
-      <View style={styles.buttonContentRow}>
-        <MaterialCommunityIcons name="cart-outline" size={20} color="#e7f7f4" />
-        <Text style={styles.secondaryButtonText}>Carrito ({cartCount})</Text>
+      <View style={styles.profileAvatarOuter}>
+        {session?.user?.photoUrl ? (
+          <Image source={{ uri: session.user.photoUrl }} style={styles.profileAvatarImage} />
+        ) : (
+          <View style={styles.profileAvatarFallback}>
+            <MaterialCommunityIcons name="account" size={58} color="#e7f7f4" />
+          </View>
+        )}
       </View>
-    </Pressable>
 
-    <Pressable style={styles.secondaryButton} onPress={onLogout}>
-      <Text style={styles.secondaryButtonText}>Cerrar sesion</Text>
+      <Text style={styles.profileName}>{session?.user?.name || "Jean Garnica"}</Text>
+      <Text style={styles.profileEmail}>
+        {session?.user?.email || "jean.garnica@alumnos.ucn.cl"}
+      </Text>
+      <View style={styles.profileActiveBadge}>
+        <MaterialCommunityIcons name="check" size={13} color="#0a1929" />
+        <Text style={styles.profileActiveBadgeText}>Sesion activa</Text>
+      </View>
+    </View>
+
+    <View style={styles.profileStatsGrid}>
+      <ProfileStatCard value="3" label="Pedidos" />
+      <ProfileStatCard value="8" label="Favoritos" />
+      <ProfileStatCard value="2" label="Direcciones" />
+    </View>
+
+    <View style={styles.profileDivider} />
+
+    <View style={styles.profileQuickGrid}>
+      <ProfileQuickAction icon="cube-outline" label="Mis pedidos" onPress={onGoOrders} />
+      <ProfileQuickAction
+        icon="cart-outline"
+        label={`Carrito${cartCount ? ` (${cartCount})` : ""}`}
+        onPress={onGoCart}
+      />
+      <ProfileQuickAction icon="heart-outline" label="Favoritos" onPress={onGoFavorites} />
+    </View>
+
+    <View style={styles.profileDivider} />
+
+    <ProfileSectionTitle>Cuenta</ProfileSectionTitle>
+    <ProfileMenuItem icon="account-edit-outline" label="Editar perfil" onPress={onGoProfile} />
+    <ProfileMenuItem
+      icon="map-marker-outline"
+      label="Direcciones"
+      onPress={() =>
+        Alert.alert("Direcciones", "Tienes 2 direcciones guardadas.")
+      }
+    />
+
+    <ProfileSectionTitle>Seguridad</ProfileSectionTitle>
+    <ProfileMenuItem icon="lock-outline" label="Cambiar contrasena" onPress={onGoChangePassword} />
+
+    <ProfileSectionTitle>Preferencias</ProfileSectionTitle>
+    <ProfileMenuItem
+      icon="cog-outline"
+      label="Configurar preferencias"
+      onPress={onGoPreferences}
+    />
+    <ProfileMenuItem
+      icon="bell-outline"
+      label="Notificaciones"
+      badge="5"
+      onPress={onGoNotifications}
+    />
+
+    <Pressable style={styles.profileLogoutButton} onPress={onLogout}>
+      <Text style={styles.profileLogoutText}>Cerrar sesion</Text>
     </Pressable>
   </ScrollView>
 );
@@ -2539,7 +2644,9 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
   const [alias, setAlias] = useState(session?.user?.alias || "");
   const [photoUrl, setPhotoUrl] = useState(session?.user?.photoUrl || "");
   const [email, setEmail] = useState(session?.user?.email || "");
+  const [selectedPhotoDataUri, setSelectedPhotoDataUri] = useState("");
   const [saving, setSaving] = useState(false);
+
   const pickImage = async () => {
     try {
       const permissionResult =
@@ -2558,10 +2665,25 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
         allowsEditing: true,
         aspect: [1, 1],
         quality: 0.7,
+        base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setPhotoUrl(result.assets[0].uri);
+        const selectedAsset = result.assets[0];
+        const mimeType = selectedAsset.mimeType || "image/jpeg";
+        const imageDataUri = selectedAsset.base64
+          ? `data:${mimeType};base64,${selectedAsset.base64}`
+          : "";
+
+        setPhotoUrl(selectedAsset.uri);
+        setSelectedPhotoDataUri(imageDataUri);
+
+        if (!imageDataUri) {
+          Alert.alert(
+            "Aviso",
+            "La imagen se puede previsualizar, pero no se pudo preparar para subirla.",
+          );
+        }
       }
     } catch (error) {
       Alert.alert("Error", "No se pudo seleccionar la imagen.");
@@ -2591,9 +2713,33 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
       return;
     }
 
+    let finalPhotoUrl = photoUrl.trim();
+    const isRemotePhotoUrl = !finalPhotoUrl || /^https?:\/\//i.test(finalPhotoUrl);
+
+    if (!selectedPhotoDataUri && !isRemotePhotoUrl) {
+      Alert.alert(
+        "Foto no guardable",
+        "Selecciona nuevamente la foto para subirla a Cloudinary o usa una URL https valida.",
+      );
+      return;
+    }
+
     setSaving(true);
 
     try {
+      if (selectedPhotoDataUri) {
+        const uploadResult = await callApi({
+          endpoint: "/uploads/profile-image",
+          token: session?.accessToken,
+          body: {
+            userId: session?.user?.id,
+            imageDataUri: selectedPhotoDataUri,
+          },
+        });
+
+        finalPhotoUrl = uploadResult?.imageUrl || finalPhotoUrl;
+      }
+
       const data = await callApi({
         endpoint: "/auth/profile",
         method: "PATCH",
@@ -2602,11 +2748,13 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
           userId: session?.user?.id,
           name: cleanName,
           alias: cleanAlias,
-          photoUrl,
+          photoUrl: finalPhotoUrl,
           email: cleanEmail,
         },
       });
 
+      setPhotoUrl(data.user?.photoUrl || finalPhotoUrl);
+      setSelectedPhotoDataUri("");
       onUpdateSession({
         ...session,
         user: data.user || session.user,
@@ -2664,7 +2812,10 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
       <TextField
         label="Foto URL (opcional)"
         value={photoUrl}
-        onChangeText={setPhotoUrl}
+        onChangeText={(value) => {
+          setPhotoUrl(value);
+          setSelectedPhotoDataUri("");
+        }}
         placeholder="https://..."
       />
 
@@ -2689,7 +2840,7 @@ const ProfileScreen = ({ session, onBack, onUpdateSession }) => {
 
 const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
   const [language, setLanguage] = useState(session?.user?.language || "es");
-  const [theme, setTheme] = useState(session?.user?.theme || "SYSTEM");
+  const [theme, setTheme] = useState(session?.user?.theme || "DARK");
   const [explicitContent, setExplicitContent] = useState(
     session?.user?.explicitContent || false,
   );
@@ -2697,11 +2848,12 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
     session?.user?.showRecentActivity || false,
   );
   const [orderNotifications, setOrderNotifications] = useState(
-    session?.user?.orderNotifications || false,
+    session?.user?.orderNotifications ?? true,
   );
   const [promotionNotifications, setPromotionNotifications] = useState(
     session?.user?.promotionNotifications || false,
   );
+  const [messageNotifications, setMessageNotifications] = useState(true);
   const [saving, setSaving] = useState(false);
 
   const requestNotificationPermission = async () => {
@@ -2770,7 +2922,7 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
         body: {
           userId: session?.user?.id,
           language,
-          theme,
+          theme: theme === "DARK" ? "DARK" : theme,
           explicitContent,
           showRecentActivity,
           orderNotifications,
@@ -2802,117 +2954,280 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.formContainer}>
-      <AuthHeader
-        title={language === "es" ? "Preferencias" : "Preferences"}
-        onBack={onBack}
-      />
-
-      <Text style={styles.formSubtitle}>
-        {language === "es"
-          ? "Configura idioma, tema, contenido, notificaciones y privacidad."
-          : "Configure language, theme, content, notifications and privacy."}
-      </Text>
-
-      <Text style={styles.label}>Idioma</Text>
-      <View style={styles.optionRow}>
-        <OptionButton
-          label="es"
-          active={language === "es"}
-          onPress={() => setLanguage("es")}
-        />
-        <OptionButton
-          label="en"
-          active={language === "en"}
-          onPress={() => setLanguage("en")}
-        />
+    <ScrollView
+      contentContainerStyle={[
+        styles.preferencesContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.preferencesHeader}>
+        <View style={styles.preferencesHeaderShape} />
+        <Pressable style={styles.preferencesBackButton} onPress={onBack}>
+          <MaterialCommunityIcons name="arrow-left" size={18} color="#00d9d9" />
+          <Text style={styles.preferencesBackText}>Atras</Text>
+        </Pressable>
+        <Text style={styles.preferencesTitle}>Preferencias</Text>
+        <Text style={styles.preferencesSubtitle}>
+          Personaliza tu experiencia exactamente como la quieres
+        </Text>
       </View>
 
-      <Text style={styles.label}>Tema</Text>
-      <View style={styles.optionColumn}>
-        <OptionButton
-          label="LIGHT"
-          active={theme === "LIGHT"}
-          onPress={() => setTheme("LIGHT")}
-        />
-        <OptionButton
-          label="DARK"
-          active={theme === "DARK"}
-          onPress={() => setTheme("DARK")}
-        />
-        <OptionButton
-          label="SYSTEM"
-          active={theme === "SYSTEM"}
-          onPress={() => setTheme("SYSTEM")}
-        />
+      <View style={styles.preferencesSection}>
+        <View style={styles.preferenceSectionHeader}>
+          <MaterialCommunityIcons name="translate" size={16} color="#00d9d9" />
+          <Text style={styles.preferenceSectionTitle}>Idioma</Text>
+        </View>
+        <View style={styles.preferenceTwoGrid}>
+          <PreferenceChoice
+            icon="flag-outline"
+            label="Espanol"
+            active={language === "es"}
+            onPress={() => setLanguage("es")}
+          />
+          <PreferenceChoice
+            icon="flag-outline"
+            label="English"
+            active={language === "en"}
+            onPress={() => setLanguage("en")}
+          />
+        </View>
       </View>
 
-      <Pressable
-        style={[styles.selector, explicitContent && styles.optionButtonActive]}
-        onPress={() => setExplicitContent(!explicitContent)}
-      >
-        <Text style={styles.selectorText}>
-          Contenido explicito: {explicitContent ? "Activado" : "Desactivado"}
-        </Text>
-      </Pressable>
+      <View style={styles.preferencesSection}>
+        <View style={styles.preferenceSectionHeader}>
+          <MaterialCommunityIcons name="palette-outline" size={16} color="#00d9d9" />
+          <Text style={styles.preferenceSectionTitle}>Tema visual</Text>
+        </View>
+        <View style={styles.preferenceThreeGrid}>
+          <PreferenceChoice
+            icon="white-balance-sunny"
+            label="Light"
+            active={theme === "LIGHT"}
+            onPress={() => setTheme("LIGHT")}
+          />
+          <PreferenceChoice
+            icon="moon-waning-crescent"
+            label="Dark"
+            active={theme === "DARK"}
+            onPress={() => setTheme("DARK")}
+          />
+          <PreferenceChoice
+            icon="monitor-cellphone"
+            label="Sistema"
+            active={theme === "SYSTEM"}
+            onPress={() => setTheme("SYSTEM")}
+          />
+        </View>
+      </View>
 
-      {!explicitContent ? (
-        <Text style={styles.formSubtitle}>
-          El contenido marcado como explicito sera ocultado por tus
-          preferencias.
-        </Text>
-      ) : null}
+      <View style={styles.preferencesSection}>
+        <View style={styles.preferenceSectionHeader}>
+          <MaterialCommunityIcons name="shield-lock-outline" size={16} color="#00d9d9" />
+          <Text style={styles.preferenceSectionTitle}>Privacidad</Text>
+        </View>
+        <View style={styles.preferenceCard}>
+          <PreferenceRow
+            icon="eye-off-outline"
+            iconColor="#ff6b9d"
+            title="Contenido explicito"
+            description="Ocultar contenido marcado"
+            value={explicitContent}
+            onValueChange={setExplicitContent}
+          />
+          <PreferenceRow
+            icon="history"
+            iconColor="#00d9d9"
+            title="Actividad reciente"
+            description="Mostrar que estas haciendo"
+            value={showRecentActivity}
+            onValueChange={setShowRecentActivity}
+          />
+        </View>
+      </View>
 
-      <Pressable
-        style={[
-          styles.selector,
-          showRecentActivity && styles.optionButtonActive,
-        ]}
-        onPress={() => setShowRecentActivity(!showRecentActivity)}
-      >
-        <Text style={styles.selectorText}>
-          Mostrar actividad reciente:{" "}
-          {showRecentActivity ? "Activado" : "Desactivado"}
-        </Text>
-      </Pressable>
-
-      <Pressable
-        style={[
-          styles.selector,
-          orderNotifications && styles.optionButtonActive,
-        ]}
-        onPress={toggleOrderNotifications}
-      >
-        <Text style={styles.selectorText}>
-          Notificaciones de pedido:{" "}
-          {orderNotifications ? "Activadas" : "Desactivadas"}
-        </Text>
-      </Pressable>
-
-      <Pressable
-        style={[
-          styles.selector,
-          promotionNotifications && styles.optionButtonActive,
-        ]}
-        onPress={togglePromotionNotifications}
-      >
-        <Text style={styles.selectorText}>
-          Notificaciones promocionales:{" "}
-          {promotionNotifications ? "Activadas" : "Desactivadas"}
-        </Text>
-      </Pressable>
+      <View style={styles.preferencesSection}>
+        <View style={styles.preferenceSectionHeader}>
+          <MaterialCommunityIcons name="bell-outline" size={16} color="#00d9d9" />
+          <Text style={styles.preferenceSectionTitle}>Notificaciones</Text>
+        </View>
+        <View style={styles.preferenceCard}>
+          <PreferenceRow
+            icon="package-variant-closed"
+            iconColor="#4a9eff"
+            title="Pedidos y entregas"
+            description="Estado de tus compras"
+            value={orderNotifications}
+            onValueChange={toggleOrderNotifications}
+          />
+          <PreferenceRow
+            icon="gift-outline"
+            iconColor="#ffa726"
+            title="Promociones"
+            description="Ofertas y descuentos especiales"
+            value={promotionNotifications}
+            onValueChange={togglePromotionNotifications}
+          />
+          <PreferenceRow
+            icon="message-outline"
+            iconColor="#b388ff"
+            title="Mensajes de servicio"
+            description="Actualizaciones importantes"
+            value={messageNotifications}
+            onValueChange={setMessageNotifications}
+          />
+        </View>
+      </View>
 
       <Pressable
         onPress={onSubmit}
         disabled={saving}
-        style={[styles.primaryButton, saving && styles.buttonDisabled]}
+        style={[styles.preferencesSaveButton, saving && styles.buttonDisabled]}
       >
         {saving ? (
-          <ActivityIndicator color="#0b1f29" />
+          <ActivityIndicator color="#0a1929" />
         ) : (
-          <Text style={styles.primaryButtonText}>Guardar preferencias</Text>
+          <>
+            <MaterialCommunityIcons name="check" size={18} color="#0a1929" />
+            <Text style={styles.preferencesSaveText}>Guardar cambios</Text>
+          </>
         )}
       </Pressable>
+    </ScrollView>
+  );
+};
+
+const INITIAL_NOTIFICATIONS = [
+  {
+    id: "order-way",
+    group: "Hoy",
+    icon: "package-variant-closed",
+    color: "#4a9eff",
+    title: "Pedido en camino",
+    description: "Tu pedido #ORD-2024-1823 esta en camino y llegara manana",
+    time: "Hace 2 horas",
+    unread: true,
+  },
+  {
+    id: "discount",
+    group: "Hoy",
+    icon: "gift-outline",
+    color: "#ffa726",
+    title: "Descuento especial",
+    description: "Tenemos 30% de descuento en electronica. Valido solo hoy",
+    time: "Hace 3 horas",
+    unread: true,
+  },
+  {
+    id: "password",
+    group: "Hoy",
+    icon: "alert-circle-outline",
+    color: "#b388ff",
+    title: "Cambio de contrasena confirmado",
+    description: "Tu contrasena fue actualizada desde un navegador",
+    time: "Hace 5 horas",
+    unread: true,
+  },
+  {
+    id: "delivered",
+    group: "Ayer",
+    icon: "check-circle-outline",
+    color: "#4a9eff",
+    title: "Pedido entregado",
+    description: "Tu pedido #ORD-2024-1789 ha sido entregado exitosamente",
+    time: "Ayer a las 14:32",
+    unread: false,
+  },
+  {
+    id: "review",
+    group: "Ayer",
+    icon: "star-outline",
+    color: "#ffa726",
+    title: "Tu producto fue resenado",
+    description: "El producto 'Laptop Gamer' que compraste tiene 4.8 estrellas",
+    time: "Ayer a las 10:15",
+    unread: false,
+  },
+];
+
+const NotificationCard = ({ item, onPress }) => (
+  <Pressable
+    style={[
+      styles.notificationCard,
+      item.unread && styles.notificationCardUnread,
+    ]}
+    onPress={() => onPress(item.id)}
+  >
+    <View style={[styles.notificationIconBox, { backgroundColor: `${item.color}26` }]}>
+      <MaterialCommunityIcons name={item.icon} size={21} color={item.color} />
+    </View>
+    <View style={styles.notificationCopy}>
+      <View style={styles.notificationTitleRow}>
+        <Text style={styles.notificationTitle}>{item.title}</Text>
+        {item.unread ? <View style={styles.notificationDot} /> : null}
+      </View>
+      <Text style={styles.notificationDescription} numberOfLines={2}>
+        {item.description}
+      </Text>
+      <Text style={styles.notificationTime}>{item.time}</Text>
+    </View>
+  </Pressable>
+);
+
+const NotificationsScreen = ({ onBack }) => {
+  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+  const unreadCount = notifications.filter((item) => item.unread).length;
+
+  const markAsRead = (notificationId) => {
+    setNotifications((current) =>
+      current.map((item) =>
+        item.id === notificationId ? { ...item, unread: false } : item,
+      ),
+    );
+  };
+
+  const renderGroup = (groupName) => {
+    const groupItems = notifications.filter((item) => item.group === groupName);
+
+    return (
+      <View style={styles.notificationsGroup}>
+        <Text style={styles.notificationsGroupTitle}>{groupName}</Text>
+        {groupItems.map((item) => (
+          <NotificationCard
+            key={item.id}
+            item={item}
+            onPress={markAsRead}
+          />
+        ))}
+      </View>
+    );
+  };
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.notificationsContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.preferencesHeader}>
+        <View style={styles.preferencesHeaderShape} />
+        <Pressable style={styles.preferencesBackButton} onPress={onBack}>
+          <MaterialCommunityIcons name="arrow-left" size={18} color="#00d9d9" />
+          <Text style={styles.preferencesBackText}>Atras</Text>
+        </Pressable>
+        <View style={styles.notificationsTitleRow}>
+          <Text style={styles.preferencesTitle}>Notificaciones</Text>
+          <View style={styles.notificationsBadge}>
+            <Text style={styles.notificationsBadgeText}>{unreadCount}</Text>
+          </View>
+        </View>
+        <Text style={styles.preferencesSubtitle}>
+          Tienes {unreadCount} notificaciones sin leer
+        </Text>
+      </View>
+
+      {renderGroup("Hoy")}
+      {renderGroup("Ayer")}
     </ScrollView>
   );
 };
@@ -3287,6 +3602,7 @@ export default function App() {
           onGoChangePassword={() => setScreen("changePassword")}
           onGoProfile={() => setScreen("profile")}
           onGoPreferences={() => setScreen("preferences")}
+          onGoNotifications={() => setScreen("notifications")}
           onGoCatalog={goCatalog}
           onGoFavorites={goFavorites}
           onGoOrders={goOrders}
@@ -3313,6 +3629,10 @@ export default function App() {
           onBack={goDashboard}
           onUpdateSession={setSession}
         />
+      ) : null}
+
+      {screen === "notifications" ? (
+        <NotificationsScreen onBack={goDashboard} />
       ) : null}
 
       {screen === "catalog" ? (
@@ -4529,6 +4849,465 @@ const styles = StyleSheet.create({
     color: "#f6fbff",
     fontSize: 16,
     fontWeight: "900",
+  },
+  profileContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 22,
+    paddingTop: 0,
+    paddingBottom: 34,
+  },
+  profileHero: {
+    minHeight: 210,
+    marginHorizontal: -22,
+    marginBottom: 16,
+    paddingTop: 24,
+    paddingHorizontal: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#0f3f4f",
+    overflow: "hidden",
+  },
+  profileHeroGlow: {
+    position: "absolute",
+    right: -60,
+    bottom: -60,
+    width: 190,
+    height: 190,
+    borderRadius: 95,
+    backgroundColor: "#00d9d9",
+    opacity: 0.08,
+  },
+  profileSettingsButton: {
+    position: "absolute",
+    top: 18,
+    right: 22,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#00d9d9",
+    backgroundColor: "#0a1929",
+  },
+  profileAvatarOuter: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#00d9d9",
+    backgroundColor: "#00d9d9",
+    shadowColor: "#00d9d9",
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 8,
+    marginBottom: 12,
+  },
+  profileAvatarFallback: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+    backgroundColor: "#50d7d1",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileAvatarImage: {
+    width: 78,
+    height: 78,
+    borderRadius: 39,
+  },
+  profileName: {
+    color: "#ffffff",
+    fontSize: 20,
+    fontWeight: "900",
+  },
+  profileEmail: {
+    color: "#b0b8c1",
+    fontSize: 13,
+    marginTop: 4,
+  },
+  profileActiveBadge: {
+    marginTop: 10,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    backgroundColor: "#00d9d9",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  profileActiveBadgeText: {
+    color: "#0a1929",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  profileStatsGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 18,
+  },
+  profileStatCard: {
+    flex: 1,
+    minHeight: 72,
+    borderWidth: 1,
+    borderColor: "#2d4155",
+    borderRadius: 12,
+    backgroundColor: "#1a2d3a",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileStatValue: {
+    color: "#00d9d9",
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  profileStatLabel: {
+    color: "#b0b8c1",
+    fontSize: 11,
+    fontWeight: "800",
+    marginTop: 4,
+  },
+  profileDivider: {
+    height: 1,
+    backgroundColor: "#2d4155",
+    marginBottom: 16,
+  },
+  profileQuickGrid: {
+    flexDirection: "row",
+    gap: 8,
+    marginBottom: 18,
+  },
+  profileQuickAction: {
+    flex: 1,
+    minHeight: 64,
+    borderWidth: 1,
+    borderColor: "#2d4155",
+    borderRadius: 12,
+    backgroundColor: "#0f2230",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  profileQuickActionText: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  profileSectionTitle: {
+    color: "#9bb8cf",
+    fontSize: 12,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    marginTop: 8,
+    marginBottom: 8,
+  },
+  profileMenuItem: {
+    minHeight: 50,
+    borderBottomWidth: 1,
+    borderBottomColor: "#2d4155",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  profileMenuLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  profileMenuLabel: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  profileMenuBadge: {
+    minWidth: 24,
+    height: 22,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 7,
+    backgroundColor: "#ff6b9d",
+  },
+  profileMenuBadgeText: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  profileLogoutButton: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: "#7f3f4c",
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 18,
+    backgroundColor: "#2b1720",
+  },
+  profileLogoutText: {
+    color: "#ffb6c9",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  preferencesContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 18,
+    paddingTop: 0,
+    paddingBottom: 34,
+  },
+  preferencesHeader: {
+    marginHorizontal: -18,
+    marginBottom: 22,
+    paddingTop: 26,
+    paddingHorizontal: 18,
+    paddingBottom: 24,
+    backgroundColor: "#1d3639",
+    overflow: "hidden",
+  },
+  preferencesHeaderShape: {
+    position: "absolute",
+    right: -30,
+    bottom: -50,
+    width: 150,
+    height: 150,
+    borderRadius: 75,
+    borderWidth: 1,
+    borderColor: "#00d9d9",
+    opacity: 0.12,
+  },
+  preferencesBackButton: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginBottom: 18,
+  },
+  preferencesBackText: {
+    color: "#00d9d9",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  preferencesTitle: {
+    color: "#ffffff",
+    fontSize: 28,
+    fontWeight: "900",
+  },
+  preferencesSubtitle: {
+    color: "#b0b8c1",
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 6,
+  },
+  preferencesSection: {
+    marginBottom: 22,
+  },
+  preferenceSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 10,
+  },
+  preferenceSectionTitle: {
+    color: "#b0f7f7",
+    fontSize: 12,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
+  preferenceTwoGrid: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  preferenceThreeGrid: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  preferenceChoice: {
+    flex: 1,
+    minHeight: 52,
+    borderWidth: 1,
+    borderColor: "#2d4155",
+    borderRadius: 12,
+    backgroundColor: "#1a2d3a",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+  },
+  preferenceChoiceActive: {
+    borderWidth: 2,
+    borderColor: "#00d9d9",
+    backgroundColor: "#00d9d9",
+  },
+  preferenceChoiceText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "900",
+    textAlign: "center",
+  },
+  preferenceChoiceTextActive: {
+    color: "#0a1929",
+  },
+  preferenceCard: {
+    borderWidth: 0.5,
+    borderColor: "#2d4155",
+    borderRadius: 12,
+    backgroundColor: "#1a2d3a",
+    overflow: "hidden",
+  },
+  preferenceRow: {
+    minHeight: 72,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#2d4155",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  preferenceIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  preferenceRowCopy: {
+    flex: 1,
+  },
+  preferenceRowTitle: {
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  preferenceRowDescription: {
+    color: "#b0b8c1",
+    fontSize: 12,
+    marginTop: 3,
+  },
+  toggleTrack: {
+    width: 44,
+    height: 24,
+    borderRadius: 12,
+    padding: 2,
+    backgroundColor: "#253447",
+    justifyContent: "center",
+  },
+  toggleTrackOn: {
+    backgroundColor: "#00d9d9",
+  },
+  toggleThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#ffffff",
+  },
+  toggleThumbOn: {
+    alignSelf: "flex-end",
+  },
+  preferencesSaveButton: {
+    minHeight: 48,
+    borderRadius: 12,
+    backgroundColor: "#00d9d9",
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 4,
+  },
+  preferencesSaveText: {
+    color: "#0a1929",
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  notificationsContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 18,
+    paddingTop: 0,
+    paddingBottom: 34,
+  },
+  notificationsTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  notificationsBadge: {
+    minWidth: 26,
+    height: 24,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+    backgroundColor: "#ff6b9d",
+  },
+  notificationsBadgeText: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  notificationsGroup: {
+    marginBottom: 22,
+  },
+  notificationsGroupTitle: {
+    color: "#b0f7f7",
+    fontSize: 12,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    marginBottom: 10,
+  },
+  notificationCard: {
+    borderWidth: 1,
+    borderColor: "#2d4155",
+    borderRadius: 12,
+    backgroundColor: "#1a2d3a",
+    padding: 12,
+    marginBottom: 10,
+    flexDirection: "row",
+    gap: 12,
+  },
+  notificationCardUnread: {
+    borderLeftWidth: 4,
+    borderLeftColor: "#00d9d9",
+    backgroundColor: "#20384a",
+  },
+  notificationIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  notificationCopy: {
+    flex: 1,
+  },
+  notificationTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  notificationTitle: {
+    flex: 1,
+    color: "#ffffff",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  notificationDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: "#00d9d9",
+  },
+  notificationDescription: {
+    color: "#b0b8c1",
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 4,
+  },
+  notificationTime: {
+    color: "#7d9ab0",
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 8,
   },
   apiHint: {
     position: "absolute",

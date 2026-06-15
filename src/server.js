@@ -24,7 +24,8 @@ export default class Server {
 
   routes() {
     this.app.use(cors());
-    this.app.use(express.json());
+    this.app.use(express.json({ limit: "12mb" }));
+    this.app.use(express.urlencoded({ extended: true, limit: "12mb" }));
     this.app.use(morgan("dev"));
 
     this.app.get("/", (_, res) => {
