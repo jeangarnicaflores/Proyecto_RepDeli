@@ -2,6 +2,7 @@ import { randomInt } from "crypto";
 import prisma from "../../connections/prisma.js";
 import HttpError from "../../utils/http-error.js";
 import { sendOrderConfirmationEmail } from "../../utils/email-service.js";
+import { createNotification } from "../notifications/notifications.service.js";
 
 const DEFAULT_CURRENCY = "CLP";
 const DELIVERY_FEE = 0;
@@ -566,6 +567,14 @@ export const createOrder = async ({
   });
 
   const order = toOrderDetail(created);
+
+  await createNotification({
+    userId,
+    orderId: created.id,
+    type: "ORDER_CONFIRMED",
+    title: "Pedido confirmado",
+    message: `Tu pedido ${created.orderNumber} fue confirmado correctamente.`,
+  });
   const emailDelivery = await sendOrderConfirmationEmail({
     to: order.contact.email,
     order,
@@ -606,7 +615,7 @@ const refreshOrderTracking = async (order) => {
     (entry) => normalizeOrderStatus(entry.status) === nextStatus,
   );
 
-  return prisma.order.update({
+  const updatedOrder = await prisma.order.update({
     where: { id: order.id },
     data: {
       status: nextStatus,
@@ -626,8 +635,42 @@ const refreshOrderTracking = async (order) => {
     },
     include: orderInclude,
   });
-};
 
+  const notificationByStatus = {
+    EN_PREPARACION: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido en preparación",
+      message: `Tu pedido ${updatedOrder.orderNumber} está siendo preparado.`,
+    },
+    DESPACHADO: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido despachado",
+      message: `Tu pedido ${updatedOrder.orderNumber} fue despachado.`,
+    },
+    EN_CAMINO: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido en camino",
+      message: `Tu pedido ${updatedOrder.orderNumber} va en camino.`,
+    },
+    ENTREGADO: {
+      type: "ORDER_DELIVERED",
+      title: "Pedido entregado",
+      message: `Tu pedido ${updatedOrder.orderNumber} fue entregado correctamente.`,
+    },
+  };
+
+  const notification = notificationByStatus[nextStatus];
+
+  if (statusChanged && !historyAlreadyExists && notification) {
+    await createNotification({
+      userId: updatedOrder.userId,
+      orderId: updatedOrder.id,
+      ...notification,
+    });
+  }
+
+  return updatedOrder;
+};
 export const listOrders = async ({ userId }) => {
   const orders = await prisma.order.findMany({
     where: { userId },
@@ -735,6 +778,44 @@ export const updateOrderStatus = async ({
     },
     include: orderInclude,
   });
+
+  const notificationByStatus = {
+    EN_PREPARACION: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido en preparación",
+      message: `Tu pedido ${updatedOrder.orderNumber} está siendo preparado.`,
+    },
+    DESPACHADO: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido despachado",
+      message: `Tu pedido ${updatedOrder.orderNumber} fue despachado.`,
+    },
+    EN_CAMINO: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido en camino",
+      message: `Tu pedido ${updatedOrder.orderNumber} va en camino.`,
+    },
+    ENTREGADO: {
+      type: "ORDER_DELIVERED",
+      title: "Pedido entregado",
+      message: `Tu pedido ${updatedOrder.orderNumber} fue entregado correctamente.`,
+    },
+    CANCELADO: {
+      type: "ORDER_CANCELLED",
+      title: "Pedido cancelado",
+      message: `Tu pedido ${updatedOrder.orderNumber} fue cancelado.`,
+    },
+  };
+
+  const notification = notificationByStatus[nextStatus];
+
+  if (notification) {
+    await createNotification({
+      userId: updatedOrder.userId,
+      orderId: updatedOrder.id,
+      ...notification,
+    });
+  }
 
   return {
     message: "Estado del pedido actualizado correctamente.",

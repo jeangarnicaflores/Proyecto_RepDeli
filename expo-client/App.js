@@ -799,7 +799,6 @@ const DashboardScreen = ({
     <ProfileMenuItem
       icon="bell-outline"
       label="Notificaciones"
-      badge="5"
       onPress={onGoNotifications}
     />
 
@@ -3227,59 +3226,6 @@ const PreferencesScreen = ({ session, onBack, onUpdateSession }) => {
   );
 };
 
-const INITIAL_NOTIFICATIONS = [
-  {
-    id: "order-way",
-    group: "Hoy",
-    icon: "package-variant-closed",
-    color: "#4a9eff",
-    title: "Pedido en camino",
-    description: "Tu pedido #ORD-2024-1823 esta en camino y llegara manana",
-    time: "Hace 2 horas",
-    unread: true,
-  },
-  {
-    id: "discount",
-    group: "Hoy",
-    icon: "gift-outline",
-    color: "#ffa726",
-    title: "Descuento especial",
-    description: "Tenemos 30% de descuento en electronica. Valido solo hoy",
-    time: "Hace 3 horas",
-    unread: true,
-  },
-  {
-    id: "password",
-    group: "Hoy",
-    icon: "alert-circle-outline",
-    color: "#b388ff",
-    title: "Cambio de contrasena confirmado",
-    description: "Tu contrasena fue actualizada desde un navegador",
-    time: "Hace 5 horas",
-    unread: true,
-  },
-  {
-    id: "delivered",
-    group: "Ayer",
-    icon: "check-circle-outline",
-    color: "#4a9eff",
-    title: "Pedido entregado",
-    description: "Tu pedido #ORD-2024-1789 ha sido entregado exitosamente",
-    time: "Ayer a las 14:32",
-    unread: false,
-  },
-  {
-    id: "review",
-    group: "Ayer",
-    icon: "star-outline",
-    color: "#ffa726",
-    title: "Tu producto fue resenado",
-    description: "El producto 'Laptop Gamer' que compraste tiene 4.8 estrellas",
-    time: "Ayer a las 10:15",
-    unread: false,
-  },
-];
-
 const NotificationCard = ({ item, onPress }) => (
   <Pressable
     style={[
@@ -3309,20 +3255,121 @@ const NotificationCard = ({ item, onPress }) => (
   </Pressable>
 );
 
-const NotificationsScreen = ({ onBack }) => {
-  const [notifications, setNotifications] = useState(INITIAL_NOTIFICATIONS);
+const NotificationsScreen = ({ session, onBack }) => {
+  const [notifications, setNotifications] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+
   const unreadCount = notifications.filter((item) => item.unread).length;
 
-  const markAsRead = (notificationId) => {
+  const getNotificationGroup = (createdAt) => {
+    const notificationDate = new Date(createdAt);
+    const today = new Date();
+
+    const isToday =
+      notificationDate.getDate() === today.getDate() &&
+      notificationDate.getMonth() === today.getMonth() &&
+      notificationDate.getFullYear() === today.getFullYear();
+
+    return isToday ? "Hoy" : "Anteriores";
+  };
+
+  const getNotificationIcon = (type) => {
+    if (type === "ORDER_CONFIRMED") return "check-circle-outline";
+    if (type === "ORDER_STATUS_CHANGED") return "truck-delivery-outline";
+    if (type === "ORDER_DELIVERED") return "package-variant-closed-check";
+    if (type === "ORDER_CANCELLED") return "close-circle-outline";
+    return "bell-outline";
+  };
+
+  const getNotificationColor = (type) => {
+    if (type === "ORDER_CANCELLED") return "#ff6b8a";
+    if (type === "ORDER_DELIVERED") return "#9fe3d8";
+    return "#00d9d9";
+  };
+
+  const normalizeNotification = (notification) => ({
+    id: notification.id,
+    title: notification.title,
+    description: notification.message,
+    time: formatDateTime(notification.createdAt),
+    unread: !notification.isRead,
+    group: getNotificationGroup(notification.createdAt),
+    icon: getNotificationIcon(notification.type),
+    color: getNotificationColor(notification.type),
+    orderId: notification.orderId,
+  });
+
+  const loadNotifications = async () => {
+    if (!session?.user?.id) return;
+
+    setLoading(true);
+    setErrorMessage("");
+
+    try {
+      const data = await callApi({
+        endpoint: `/notifications?userId=${encodeURIComponent(session.user.id)}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      const nextNotifications = (data?.notifications || []).map(
+        normalizeNotification,
+      );
+
+      setNotifications(nextNotifications);
+    } catch (error) {
+      setErrorMessage(
+        error.message || "No se pudieron cargar las notificaciones.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadNotifications();
+  }, [session?.user?.id]);
+
+  const markAsRead = async (notificationId) => {
+    const notification = notifications.find(
+      (item) => item.id === notificationId,
+    );
+
+    if (!notification?.unread) return;
+
     setNotifications((current) =>
       current.map((item) =>
         item.id === notificationId ? { ...item, unread: false } : item,
       ),
     );
+
+    try {
+      await callApi({
+        endpoint: `/notifications/${notificationId}/read?userId=${encodeURIComponent(
+          session.user.id,
+        )}`,
+        method: "PATCH",
+        token: session?.accessToken,
+      });
+    } catch (error) {
+      Alert.alert(
+        "Error",
+        error.message || "No se pudo marcar la notificacion como leida.",
+      );
+
+      setNotifications((current) =>
+        current.map((item) =>
+          item.id === notificationId ? { ...item, unread: true } : item,
+        ),
+      );
+    }
   };
 
   const renderGroup = (groupName) => {
     const groupItems = notifications.filter((item) => item.group === groupName);
+
+    if (groupItems.length === 0) return null;
 
     return (
       <View style={styles.notificationsGroup}>
@@ -3347,19 +3394,50 @@ const NotificationsScreen = ({ onBack }) => {
           <MaterialCommunityIcons name="arrow-left" size={18} color="#00d9d9" />
           <Text style={styles.preferencesBackText}>Atras</Text>
         </Pressable>
+
         <View style={styles.notificationsTitleRow}>
           <Text style={styles.preferencesTitle}>Notificaciones</Text>
           <View style={styles.notificationsBadge}>
             <Text style={styles.notificationsBadgeText}>{unreadCount}</Text>
           </View>
         </View>
+
         <Text style={styles.preferencesSubtitle}>
           Tienes {unreadCount} notificaciones sin leer
         </Text>
       </View>
 
-      {renderGroup("Hoy")}
-      {renderGroup("Ayer")}
+      {loading ? (
+        <View style={styles.catalogStatusBox}>
+          <ActivityIndicator color="#20b2aa" />
+          <Text style={styles.catalogMuted}>Cargando notificaciones...</Text>
+        </View>
+      ) : null}
+
+      {!loading && errorMessage ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogErrorText}>{errorMessage}</Text>
+          <Pressable style={styles.secondaryButton} onPress={loadNotifications}>
+            <Text style={styles.secondaryButtonText}>Reintentar</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {!loading && !errorMessage && notifications.length === 0 ? (
+        <View style={styles.catalogStatusBox}>
+          <MaterialCommunityIcons
+            name="bell-outline"
+            size={42}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>
+            Todavia no tienes notificaciones del pedido.
+          </Text>
+        </View>
+      ) : null}
+
+      {!loading && !errorMessage ? renderGroup("Hoy") : null}
+      {!loading && !errorMessage ? renderGroup("Anteriores") : null}
     </ScrollView>
   );
 };
@@ -3767,7 +3845,7 @@ export default function App() {
       ) : null}
 
       {screen === "notifications" ? (
-        <NotificationsScreen onBack={goDashboard} />
+        <NotificationsScreen session={session} onBack={goDashboard} />
       ) : null}
 
       {screen === "catalog" ? (

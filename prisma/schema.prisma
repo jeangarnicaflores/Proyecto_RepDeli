@@ -36,6 +36,7 @@ model User {
   termsAcceptances        TermsAcceptance[]
   favorites               Favorite[]
   orders                  Order[]
+  notifications           Notification[]
 }
 
 model Category {
@@ -220,4 +221,24 @@ model OrderStatusHistory {
 
   @@index([orderId])
   @@index([status])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  orderId   String?
+  type      String
+  title     String
+  message   String
+  isRead    Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([orderId])
+  @@index([type])
+  @@index([isRead])
+  @@index([createdAt])
 }

@@ -5,6 +5,7 @@ import catalogRoutes from "./catalog/catalog.routes.js";
 import favoriteRoutes from "./Favorites/favorites.routes.js";
 import orderRoutes from "./orders/orders.routes.js";
 import uploadRoutes from "./uploads/uploads.routes.js";
+import notificationsRoutes from "./notifications/notifications.routes.js";
 
 const router = Router();
 
@@ -14,5 +15,6 @@ router.use("/catalog", catalogRoutes);
 router.use("/favorites", favoriteRoutes);
 router.use("/orders", orderRoutes);
 router.use("/uploads", uploadRoutes);
+router.use("/notifications", notificationsRoutes);
 
 export default router;
