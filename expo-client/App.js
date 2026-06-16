@@ -205,6 +205,19 @@ const PAYMENT_METHOD_OPTIONS = [
   { value: "TRANSFERENCIA", label: "Transferencia" },
 ];
 
+const ORDER_STATUS_LABELS = {
+  PENDIENTE: "Pendiente",
+  RECIBIDO: "Pedido recibido",
+  EN_PREPARACION: "Pedido en preparacion",
+  DESPACHADO: "Pedido despachado",
+  EN_CAMINO: "En camino",
+  ENTREGADO: "Entregado",
+  CANCELADO: "Cancelado",
+};
+
+const getOrderStatusText = (status, fallback) =>
+  fallback || ORDER_STATUS_LABELS[status] || status || "Sin estado";
+
 const formatDateTime = (dateValue) => {
   if (!dateValue) return "-";
 
@@ -2172,65 +2185,188 @@ const CartScreen = ({
   );
 };
 
+const ConfirmationInfoItem = ({ icon, label, value, highlighted = false }) => (
+  <View style={styles.confirmationInfoItem}>
+    <MaterialCommunityIcons
+      name={icon}
+      size={20}
+      color={highlighted ? "#ffd38a" : "#9fe3d8"}
+    />
+    <Text style={styles.confirmationInfoLabel}>{label}</Text>
+    <Text
+      style={[
+        styles.confirmationInfoValue,
+        highlighted && styles.confirmationInfoValueHighlight,
+      ]}
+    >
+      {value || "-"}
+    </Text>
+  </View>
+);
+
+const OrderProductsSummary = ({ items = [], currency = "CLP" }) => {
+  if (!items.length) {
+    return (
+      <Text style={styles.confirmationMuted}>
+        El detalle de productos quedo disponible en Mis pedidos.
+      </Text>
+    );
+  }
+
+  return items.map((item) => (
+    <View key={item.id} style={styles.confirmationProductRow}>
+      <View style={styles.confirmationProductText}>
+        <Text style={styles.confirmationProductName}>{item.name}</Text>
+        <Text style={styles.confirmationProductMeta}>
+          Cantidad: {item.quantity}
+        </Text>
+      </View>
+      <Text style={styles.confirmationProductSubtotal}>
+        {formatPrice(
+          item.subtotal?.amount || 0,
+          item.subtotal?.currency || currency,
+        )}
+      </Text>
+    </View>
+  ));
+};
+
 const OrderSuccessScreen = ({
   order,
   onGoDashboard,
   onGoOrders,
   onOpenOrder,
-}) => (
-  <ScrollView
-    contentContainerStyle={[
-      styles.catalogContainer,
-      styles.scrollContentSafeBottom,
-    ]}
-  >
-    <View style={styles.successHero}>
-      <MaterialCommunityIcons
-        name="check-circle-outline"
-        size={56}
-        color="#9fe3d8"
-      />
-      <Text style={styles.formTitle}>Pedido confirmado</Text>
-      <Text style={styles.formSubtitle}>
-        Tu compra quedo registrada correctamente.
-      </Text>
-    </View>
+}) => {
+  const currency = order?.totals?.currency || "CLP";
+  const totalPaid = formatPrice(order?.totals?.total || 0, currency);
+  const itemCount =
+    order?.itemCount ||
+    order?.items?.reduce((total, item) => total + item.quantity, 0) ||
+    0;
+  const initialStatus = getOrderStatusText(order?.status, order?.statusLabel);
+  const estimatedTime = order?.estimatedDeliveryMinutes
+    ? `${order.estimatedDeliveryMinutes} min aprox.`
+    : formatDateTime(order?.estimatedDeliveryAt);
 
-    {order ? (
-      <View style={styles.orderCard}>
-        <Text style={styles.orderNumber}>{order.orderNumber}</Text>
-        <Text style={styles.orderMeta}>Estado: {order.statusLabel}</Text>
-        <Text style={styles.orderMeta}>
-          Total: {formatPrice(order.totals?.total || 0, order.totals?.currency)}
-        </Text>
-        <Text style={styles.orderMeta}>
-          Entrega estimada: {formatDateTime(order.estimatedDeliveryAt)}
-        </Text>
-        <Text style={styles.orderMeta}>Direccion: {order.deliveryAddress}</Text>
-        <Text style={styles.orderMeta}>
-          Comprobante: {order.contact?.email || "Sin correo registrado"}
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.catalogContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.successHero}>
+        <MaterialCommunityIcons
+          name="check-circle-outline"
+          size={56}
+          color="#9fe3d8"
+        />
+        <Text style={styles.formTitle}>Compra exitosa</Text>
+        <Text style={styles.formSubtitle}>
+          Tu pedido fue confirmado y quedo guardado en el historial.
         </Text>
       </View>
-    ) : null}
 
-    {order ? (
-      <Pressable
-        style={styles.primaryButton}
-        onPress={() => onOpenOrder(order.id)}
-      >
-        <Text style={styles.primaryButtonText}>Ver seguimiento</Text>
+      {order ? (
+        <View style={styles.confirmationCard}>
+          <View style={styles.confirmationHeaderRow}>
+            <View style={styles.confirmationIconBadge}>
+              <MaterialCommunityIcons
+                name="receipt"
+                size={28}
+                color="#0b1f29"
+              />
+            </View>
+            <View style={styles.confirmationHeaderCopy}>
+              <Text style={styles.confirmationEyebrow}>
+                Confirmacion de compra
+              </Text>
+              <Text style={styles.confirmationTitle}>
+                Pedido {order.orderNumber}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.confirmationInfoGrid}>
+            <ConfirmationInfoItem
+              icon="format-list-numbered"
+              label="Numero de pedido"
+              value={order.orderNumber}
+            />
+            <ConfirmationInfoItem
+              icon="clipboard-check-outline"
+              label="Estado inicial"
+              value={initialStatus}
+            />
+            <ConfirmationInfoItem
+              icon="clock-outline"
+              label="Tiempo estimado"
+              value={estimatedTime}
+            />
+            <ConfirmationInfoItem
+              icon="cash"
+              label="Total pagado"
+              value={totalPaid}
+              highlighted
+            />
+          </View>
+
+          <View style={styles.confirmationDivider} />
+
+          <Text style={styles.confirmationSectionLabel}>
+            Direccion de entrega
+          </Text>
+          <Text style={styles.confirmationAddress}>
+            {order.deliveryAddress}
+          </Text>
+
+          <View style={styles.confirmationDivider} />
+
+          <View style={styles.confirmationSectionHeader}>
+            <Text style={styles.confirmationSectionLabel}>
+              Resumen de productos
+            </Text>
+            <Text style={styles.confirmationCount}>{itemCount} items</Text>
+          </View>
+          <OrderProductsSummary items={order.items} currency={currency} />
+
+          <View style={styles.confirmationTotalRow}>
+            <Text style={styles.confirmationTotalLabel}>Total pagado</Text>
+            <Text style={styles.confirmationTotalValue}>{totalPaid}</Text>
+          </View>
+
+          <Text style={styles.confirmationFootnote}>
+            Puedes volver a este pedido desde Mis pedidos cuando lo necesites.
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogMuted}>
+            La compra fue exitosa. Revisa el historial para ver el detalle del
+            pedido.
+          </Text>
+        </View>
+      )}
+
+      {order ? (
+        <Pressable
+          style={styles.primaryButton}
+          onPress={() => onOpenOrder(order.id)}
+        >
+          <Text style={styles.primaryButtonText}>Ver detalle e historial</Text>
+        </Pressable>
+      ) : null}
+
+      <Pressable style={styles.primaryButton} onPress={onGoOrders}>
+        <Text style={styles.primaryButtonText}>Mis pedidos</Text>
       </Pressable>
-    ) : null}
 
-    <Pressable style={styles.primaryButton} onPress={onGoOrders}>
-      <Text style={styles.primaryButtonText}>Mis pedidos</Text>
-    </Pressable>
-
-    <Pressable style={styles.secondaryButton} onPress={onGoDashboard}>
-      <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
-    </Pressable>
-  </ScrollView>
-);
+      <Pressable style={styles.secondaryButton} onPress={onGoDashboard}>
+        <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
 
 const OrdersScreen = ({ orders, loading, onRefresh, onOpenOrder, onBack }) => (
   <ScrollView
@@ -2634,6 +2770,32 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
               </View>
             </View>
           ))}
+
+          {order.statusHistory?.length ? (
+            <>
+              <Text style={styles.sectionTitle}>Historial del pedido</Text>
+              {order.statusHistory.map((entry) => (
+                <View key={entry.id} style={styles.orderHistoryRow}>
+                  <MaterialCommunityIcons
+                    name="history"
+                    size={21}
+                    color="#9fe3d8"
+                  />
+                  <View style={styles.orderHistoryCopy}>
+                    <Text style={styles.trackingStepTitle}>
+                      {getOrderStatusText(entry.status)}
+                    </Text>
+                    {entry.message ? (
+                      <Text style={styles.orderMeta}>{entry.message}</Text>
+                    ) : null}
+                    <Text style={styles.orderMeta}>
+                      {formatDateTime(entry.createdAt)}
+                    </Text>
+                  </View>
+                </View>
+              ))}
+            </>
+          ) : null}
 
           <Text style={styles.sectionTitle}>Productos</Text>
           {order.items?.map((item) => (
@@ -4885,6 +5047,163 @@ const styles = StyleSheet.create({
     marginBottom: 14,
     gap: 8,
   },
+  confirmationCard: {
+    borderWidth: 1,
+    borderColor: "#20b2aa",
+    backgroundColor: "#10293a",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+  },
+  confirmationHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 14,
+  },
+  confirmationIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#9fe3d8",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  confirmationHeaderCopy: {
+    flex: 1,
+  },
+  confirmationEyebrow: {
+    color: "#9fe3d8",
+    fontSize: 12,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
+  confirmationTitle: {
+    color: "#f6fbff",
+    fontSize: 22,
+    fontWeight: "900",
+    marginTop: 3,
+  },
+  confirmationInfoGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  confirmationInfoItem: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    minHeight: 104,
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#0f2635",
+    borderRadius: 12,
+    padding: 10,
+    justifyContent: "space-between",
+  },
+  confirmationInfoLabel: {
+    color: "#9cc0d4",
+    fontSize: 12,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    marginTop: 8,
+  },
+  confirmationInfoValue: {
+    color: "#f6fbff",
+    fontSize: 15,
+    fontWeight: "900",
+    marginTop: 5,
+  },
+  confirmationInfoValueHighlight: {
+    color: "#ffd38a",
+    fontSize: 18,
+  },
+  confirmationDivider: {
+    height: 1,
+    backgroundColor: "#2f556a",
+    marginVertical: 14,
+  },
+  confirmationSectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  confirmationSectionLabel: {
+    color: "#9fe3d8",
+    fontSize: 13,
+    fontWeight: "900",
+    textTransform: "uppercase",
+  },
+  confirmationAddress: {
+    color: "#f6fbff",
+    fontSize: 16,
+    fontWeight: "800",
+    lineHeight: 22,
+    marginTop: 8,
+  },
+  confirmationCount: {
+    color: "#c9deea",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  confirmationProductRow: {
+    borderBottomWidth: 1,
+    borderBottomColor: "#2f556a",
+    paddingVertical: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  confirmationProductText: {
+    flex: 1,
+  },
+  confirmationProductName: {
+    color: "#f6fbff",
+    fontSize: 15,
+    fontWeight: "900",
+    lineHeight: 20,
+  },
+  confirmationProductMeta: {
+    color: "#9cc0d4",
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 3,
+  },
+  confirmationProductSubtotal: {
+    color: "#d8ebf6",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  confirmationTotalRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginTop: 14,
+  },
+  confirmationTotalLabel: {
+    color: "#c9deea",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  confirmationTotalValue: {
+    color: "#ffd38a",
+    fontSize: 22,
+    fontWeight: "900",
+  },
+  confirmationFootnote: {
+    color: "#9fe3d8",
+    fontSize: 13,
+    fontWeight: "800",
+    lineHeight: 18,
+    marginTop: 14,
+  },
+  confirmationMuted: {
+    color: "#c9deea",
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: 8,
+  },
   orderCard: {
     borderWidth: 1,
     borderColor: "#2f556a",
@@ -5074,6 +5393,19 @@ const styles = StyleSheet.create({
     color: "#f6fbff",
     fontSize: 16,
     fontWeight: "900",
+  },
+  orderHistoryRow: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#10293a",
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+    flexDirection: "row",
+    gap: 10,
+  },
+  orderHistoryCopy: {
+    flex: 1,
   },
   profileContainer: {
     flexGrow: 1,

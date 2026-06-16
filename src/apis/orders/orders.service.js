@@ -568,13 +568,30 @@ export const createOrder = async ({
 
   const order = toOrderDetail(created);
 
-  await createNotification({
-    userId,
-    orderId: created.id,
-    type: "ORDER_CONFIRMED",
-    title: "Pedido confirmado",
-    message: `Tu pedido ${created.orderNumber} fue confirmado correctamente.`,
-  });
+  let notificationDelivery = null;
+
+  try {
+    notificationDelivery = await createNotification({
+      userId,
+      orderId: created.id,
+      type: "ORDER_CONFIRMED",
+      title: "Pedido confirmado",
+      message: `Tu pedido ${created.orderNumber} fue confirmado correctamente.`,
+    });
+  } catch (error) {
+    console.error("[orders] No se pudo crear la notificacion de confirmacion.", {
+      orderId: created.id,
+      userId,
+      message: error.message,
+    });
+
+    notificationDelivery = {
+      created: false,
+      skipped: false,
+      reason: "NOTIFICATION_CREATION_FAILED",
+    };
+  }
+
   const emailDelivery = await sendOrderConfirmationEmail({
     to: order.contact.email,
     order,
@@ -583,6 +600,7 @@ export const createOrder = async ({
   return {
     message: "Pedido confirmado correctamente.",
     order,
+    notification: notificationDelivery,
     email: emailDelivery,
   };
 };
