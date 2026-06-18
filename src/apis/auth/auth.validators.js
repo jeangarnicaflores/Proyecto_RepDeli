@@ -51,10 +51,10 @@ const normalizeRole = (role) => {
   const value = asOptionalString(role)?.toUpperCase() || null;
   if (!value) return "CLIENTE";
 
-  if (value !== "CLIENTE" && value !== "REPARTIDOR") {
+  if (value !== "CLIENTE" && value !== "REPARTIDOR" && value !== "VENDEDOR") {
     throw new HttpError(
       400,
-      "El rol solo puede ser CLIENTE o REPARTIDOR.",
+      "El rol solo puede ser CLIENTE, REPARTIDOR o VENDEDOR.",
       "INVALID_ROLE",
     );
   }

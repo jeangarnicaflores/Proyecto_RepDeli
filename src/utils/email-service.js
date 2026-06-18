@@ -134,7 +134,12 @@ const sendMailSafely = async ({ to, subject, text, html }) => {
 
 export const sendWelcomeEmail = async ({ to, name, role }) => {
   const displayName = name || "cliente";
-  const roleLabel = role === "REPARTIDOR" ? "repartidor" : "cliente";
+  const roleLabels = {
+    CLIENTE: "cliente",
+    REPARTIDOR: "repartidor",
+    VENDEDOR: "vendedor",
+  };
+  const roleLabel = roleLabels[role] || "cliente";
   const subject = "Bienvenido a RepDeli";
   const text = [
     `Hola ${displayName},`,

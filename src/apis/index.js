@@ -6,6 +6,7 @@ import favoriteRoutes from "./Favorites/favorites.routes.js";
 import orderRoutes from "./orders/orders.routes.js";
 import uploadRoutes from "./uploads/uploads.routes.js";
 import notificationsRoutes from "./notifications/notifications.routes.js";
+import vendorProductRoutes from "./vendor-products/vendor-products.routes.js";
 
 const router = Router();
 
@@ -16,5 +17,6 @@ router.use("/favorites", favoriteRoutes);
 router.use("/orders", orderRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/notifications", notificationsRoutes);
+router.use("/vendor-products", vendorProductRoutes);
 
 export default router;

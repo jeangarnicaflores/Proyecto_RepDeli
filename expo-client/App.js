@@ -295,6 +295,27 @@ const TextField = ({
   );
 };
 
+const MultilineTextField = ({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  minHeight = 110,
+}) => (
+  <View style={styles.field}>
+    <Text style={styles.label}>{label}</Text>
+    <TextInput
+      style={[styles.inputControl, styles.textAreaControl, { minHeight }]}
+      value={value}
+      onChangeText={onChangeText}
+      placeholder={placeholder}
+      placeholderTextColor="#6f8798"
+      multiline
+      textAlignVertical="top"
+    />
+  </View>
+);
+
 const OptionButton = ({ label, active, onPress }) => (
   <Pressable
     style={[styles.optionButton, active && styles.optionButtonActive]}
@@ -337,6 +358,14 @@ const UserSelector = ({ value, onSelect, label = "Usuario" }) => {
             active={value === "REPARTIDOR"}
             onPress={() => {
               onSelect("REPARTIDOR");
+              setOpen(false);
+            }}
+          />
+          <OptionButton
+            label="VENDEDOR"
+            active={value === "VENDEDOR"}
+            onPress={() => {
+              onSelect("VENDEDOR");
               setOpen(false);
             }}
           />
@@ -706,6 +735,7 @@ const DashboardScreen = ({
   onGoFavorites,
   onGoOrders,
   onGoCart,
+  onGoVendorProducts,
   cartCount,
 }) => (
   <ScrollView
@@ -778,6 +808,13 @@ const DashboardScreen = ({
         label="Favoritos"
         onPress={onGoFavorites}
       />
+      {session?.user?.role === "VENDEDOR" ? (
+        <ProfileQuickAction
+          icon="storefront-outline"
+          label="Mi comercio"
+          onPress={onGoVendorProducts}
+        />
+      ) : null}
     </View>
 
     <View style={styles.profileDivider} />
@@ -1856,6 +1893,680 @@ const FavoritesScreen = ({
     </Pressable>
   </ScrollView>
 );
+
+const buildEmptyVendorProductForm = (session) => ({
+  vendorName: session?.user?.name || "",
+  vendorCity: "",
+  name: "",
+  categoryId: "",
+  price: "",
+  description: "",
+  stock: "0",
+  imageUrl: "",
+  brand: "",
+  location: "",
+  productType: "",
+  condition: "NUEVO",
+});
+
+const buildVendorProductFormFromProduct = (product, vendor, session) => ({
+  vendorName: vendor?.name || product?.vendor?.name || session?.user?.name || "",
+  vendorCity: vendor?.city || product?.vendor?.city || "",
+  name: product?.name || "",
+  categoryId: product?.category?.id || "",
+  price: String(product?.price?.amount ?? product?.price ?? ""),
+  description: product?.description || "",
+  stock: String(product?.stock ?? 0),
+  imageUrl: product?.imageUrl || "",
+  brand: product?.brand || "",
+  location: product?.location || "",
+  productType: product?.productType || "",
+  condition: product?.condition || "NUEVO",
+});
+
+const VendorProductsScreen = ({ session, onBack }) => {
+  const [products, setProducts] = useState([]);
+  const [vendor, setVendor] = useState(null);
+  const [categories, setCategories] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [categoriesOpen, setCategoriesOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState(null);
+  const [selectedProductImageDataUri, setSelectedProductImageDataUri] =
+    useState("");
+  const [form, setForm] = useState(() => buildEmptyVendorProductForm(session));
+
+  const isVendorUser = session?.user?.role === "VENDEDOR";
+  const selectedCategory = categories.find(
+    (category) => category.id === form.categoryId,
+  );
+
+  const updateFormField = (fieldName, value) => {
+    setForm((currentForm) => ({
+      ...currentForm,
+      [fieldName]: value,
+    }));
+  };
+
+  const resetForm = () => {
+    setEditingProduct(null);
+    setSelectedProductImageDataUri("");
+    setCategoriesOpen(false);
+    setForm(buildEmptyVendorProductForm(session));
+  };
+
+  const loadCategories = async () => {
+    if (!session?.user?.id || !isVendorUser) return;
+
+    try {
+      const queryString = toQueryString({ userId: session.user.id });
+      const data = await callApi({
+        endpoint: `/vendor-products/categories?${queryString}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      setCategories(data?.categories || []);
+    } catch (error) {
+      setErrorMessage(error.message || "No se pudieron cargar categorias.");
+    }
+  };
+
+  const loadProducts = async () => {
+    if (!session?.user?.id || !isVendorUser) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setErrorMessage("");
+
+    try {
+      const queryString = toQueryString({ userId: session.user.id });
+      const data = await callApi({
+        endpoint: `/vendor-products?${queryString}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      setVendor(data?.vendor || null);
+      setProducts(data?.products || []);
+    } catch (error) {
+      setErrorMessage(error.message || "No se pudieron cargar productos.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const pickProductImage = async () => {
+    try {
+      const permissionResult =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permissionResult.granted) {
+        Alert.alert(
+          "Permiso requerido",
+          "Debes permitir acceso a la galeria para seleccionar una imagen.",
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        allowsEditing: true,
+        aspect: [16, 9],
+        quality: 0.75,
+        base64: true,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const selectedAsset = result.assets[0];
+        const mimeType = selectedAsset.mimeType || "image/jpeg";
+        const imageDataUri = selectedAsset.base64
+          ? `data:${mimeType};base64,${selectedAsset.base64}`
+          : "";
+
+        updateFormField("imageUrl", selectedAsset.uri);
+        setSelectedProductImageDataUri(imageDataUri);
+
+        if (!imageDataUri) {
+          Alert.alert(
+            "Aviso",
+            "La imagen se puede previsualizar, pero no se pudo preparar para subirla.",
+          );
+        }
+      }
+    } catch (_error) {
+      Alert.alert("Error", "No se pudo seleccionar la imagen.");
+    }
+  };
+
+  const startCreate = () => {
+    resetForm();
+    setFormOpen(true);
+  };
+
+  const startEdit = (product) => {
+    setEditingProduct(product);
+    setSelectedProductImageDataUri("");
+    setCategoriesOpen(false);
+    setForm(buildVendorProductFormFromProduct(product, vendor, session));
+    setFormOpen(true);
+  };
+
+  const submitProduct = async () => {
+    if (!session?.user?.id || !isVendorUser) return;
+
+    const priceValue = Number(form.price);
+    const stockValue = Number(form.stock);
+    let finalImageUrl = form.imageUrl.trim();
+
+    if (!form.name.trim() || form.name.trim().length < 2) {
+      Alert.alert("Faltan datos", "Ingresa el nombre del producto.");
+      return;
+    }
+
+    if (!form.categoryId) {
+      Alert.alert("Faltan datos", "Selecciona una categoria.");
+      return;
+    }
+
+    if (!Number.isInteger(priceValue) || priceValue <= 0) {
+      Alert.alert("Precio invalido", "El precio debe ser mayor a cero.");
+      return;
+    }
+
+    if (!form.description.trim() || form.description.trim().length < 10) {
+      Alert.alert(
+        "Descripcion incompleta",
+        "La descripcion debe tener al menos 10 caracteres.",
+      );
+      return;
+    }
+
+    if (!Number.isInteger(stockValue) || stockValue < 0) {
+      Alert.alert("Stock invalido", "El stock no puede ser negativo.");
+      return;
+    }
+
+    if (!finalImageUrl) {
+      Alert.alert("Imagen requerida", "Selecciona o ingresa una imagen.");
+      return;
+    }
+
+    if (selectedProductImageDataUri) {
+      setSaving(true);
+
+      try {
+        const uploadResult = await callApi({
+          endpoint: "/uploads/product-image",
+          token: session?.accessToken,
+          body: {
+            productId: editingProduct?.id || null,
+            imageDataUri: selectedProductImageDataUri,
+          },
+        });
+
+        finalImageUrl = uploadResult?.imageUrl || finalImageUrl;
+      } catch (error) {
+        setSaving(false);
+        Alert.alert("No se pudo subir imagen", error.message);
+        return;
+      }
+    } else if (!/^https?:\/\//i.test(finalImageUrl)) {
+      Alert.alert(
+        "Imagen no guardable",
+        "Selecciona nuevamente la imagen para subirla o usa una URL https valida.",
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const body = {
+        userId: session.user.id,
+        vendorName: form.vendorName.trim() || null,
+        vendorCity: form.vendorCity.trim() || null,
+        name: form.name.trim(),
+        categoryId: form.categoryId,
+        price: priceValue,
+        description: form.description.trim(),
+        stock: stockValue,
+        imageUrl: finalImageUrl,
+        brand: form.brand.trim() || null,
+        location: form.location.trim() || null,
+        productType: form.productType.trim() || null,
+        condition: form.condition.trim() || "NUEVO",
+      };
+
+      const data = await callApi({
+        endpoint: editingProduct
+          ? `/vendor-products/${editingProduct.id}`
+          : "/vendor-products",
+        method: editingProduct ? "PATCH" : "POST",
+        token: session?.accessToken,
+        body,
+      });
+
+      const savedProduct = data?.product;
+
+      if (savedProduct) {
+        setProducts((currentProducts) => {
+          const exists = currentProducts.some(
+            (product) => product.id === savedProduct.id,
+          );
+
+          if (exists) {
+            return currentProducts.map((product) =>
+              product.id === savedProduct.id ? savedProduct : product,
+            );
+          }
+
+          return [savedProduct, ...currentProducts];
+        });
+        setVendor(savedProduct.vendor || vendor);
+      }
+
+      Alert.alert(
+        "Correcto",
+        editingProduct
+          ? "Producto actualizado correctamente."
+          : "Producto publicado correctamente.",
+      );
+      resetForm();
+      setFormOpen(false);
+      loadProducts();
+    } catch (error) {
+      Alert.alert("Error", error.message || "No se pudo guardar el producto.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleProductStatus = (product) => {
+    if (!session?.user?.id) return;
+
+    const nextIsActive = !product.isActive;
+
+    Alert.alert(
+      nextIsActive ? "Activar producto" : "Desactivar producto",
+      nextIsActive
+        ? "El producto volvera a aparecer en el catalogo publico."
+        : "El producto dejara de aparecer en el catalogo publico.",
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: nextIsActive ? "Activar" : "Desactivar",
+          style: nextIsActive ? "default" : "destructive",
+          onPress: async () => {
+            try {
+              const data = await callApi({
+                endpoint: `/vendor-products/${product.id}/status`,
+                method: "PATCH",
+                token: session?.accessToken,
+                body: {
+                  userId: session.user.id,
+                  isActive: nextIsActive,
+                },
+              });
+
+              const updatedProduct = data?.product;
+              if (updatedProduct) {
+                setProducts((currentProducts) =>
+                  currentProducts.map((item) =>
+                    item.id === updatedProduct.id ? updatedProduct : item,
+                  ),
+                );
+              }
+            } catch (error) {
+              Alert.alert(
+                "Error",
+                error.message || "No se pudo cambiar el estado del producto.",
+              );
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  useEffect(() => {
+    loadProducts();
+    loadCategories();
+  }, [session?.user?.id, session?.user?.role]);
+
+  if (!isVendorUser) {
+    return (
+      <ScrollView
+        contentContainerStyle={[
+          styles.catalogContainer,
+          styles.scrollContentSafeBottom,
+        ]}
+      >
+        <Text style={styles.formTitle}>Mi comercio</Text>
+        <View style={styles.catalogStatusBox}>
+          <MaterialCommunityIcons
+            name="storefront-outline"
+            size={42}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>
+            Esta seccion esta disponible solo para usuarios vendedores.
+          </Text>
+        </View>
+        <Pressable
+          style={[styles.secondaryButton, styles.backActionButton]}
+          onPress={onBack}
+        >
+          <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
+        </Pressable>
+      </ScrollView>
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.catalogContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.catalogHeaderRow}>
+        <View style={styles.catalogHeaderCopy}>
+          <Text style={styles.formTitle}>Mi comercio</Text>
+          <Text style={styles.formSubtitle}>
+            Publica, edita y controla la visibilidad de tus productos.
+          </Text>
+        </View>
+        <Pressable style={styles.headerBackShortcut} onPress={loadProducts}>
+          {loading ? (
+            <ActivityIndicator color="#9fe3d8" />
+          ) : (
+            <MaterialCommunityIcons name="refresh" size={22} color="#9fe3d8" />
+          )}
+        </Pressable>
+      </View>
+
+      <View style={styles.vendorSummaryCard}>
+        <View style={styles.vendorSummaryIcon}>
+          <MaterialCommunityIcons
+            name="storefront-outline"
+            size={28}
+            color="#0b1f29"
+          />
+        </View>
+        <View style={styles.vendorSummaryCopy}>
+          <Text style={styles.vendorSummaryTitle}>
+            {vendor?.name || form.vendorName || session?.user?.name}
+          </Text>
+          <Text style={styles.vendorSummaryMeta}>
+            {products.length} productos registrados
+          </Text>
+        </View>
+      </View>
+
+      {errorMessage ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogErrorText}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      <Pressable
+        style={styles.primaryButton}
+        onPress={formOpen ? () => setFormOpen(false) : startCreate}
+      >
+        <Text style={styles.primaryButtonText}>
+          {formOpen ? "Cerrar formulario" : "Publicar producto"}
+        </Text>
+      </Pressable>
+
+      {formOpen ? (
+        <View style={styles.vendorFormCard}>
+          <Text style={styles.sectionTitle}>
+            {editingProduct ? "Editar producto" : "Nuevo producto"}
+          </Text>
+
+          <TextField
+            label="Nombre del comercio"
+            value={form.vendorName}
+            onChangeText={(value) => updateFormField("vendorName", value)}
+            placeholder="Nombre visible del comercio"
+          />
+
+          <TextField
+            label="Ciudad del comercio"
+            value={form.vendorCity}
+            onChangeText={(value) => updateFormField("vendorCity", value)}
+            placeholder="Antofagasta"
+          />
+
+          <TextField
+            label="Nombre del producto *"
+            value={form.name}
+            onChangeText={(value) => updateFormField("name", value)}
+            placeholder="Ej: Filtro de aceite Bosch"
+          />
+
+          <View style={styles.field}>
+            <Text style={styles.label}>Categoria *</Text>
+            <Pressable
+              style={styles.selector}
+              onPress={() => setCategoriesOpen((current) => !current)}
+            >
+              <Text style={styles.selectorText}>
+                {selectedCategory?.name || "Selecciona una categoria"}
+              </Text>
+              <Text style={styles.selectorHint}>Tocar para elegir</Text>
+            </Pressable>
+            {categoriesOpen ? (
+              <View style={styles.optionColumn}>
+                {categories.map((category) => (
+                  <Pressable
+                    key={category.id}
+                    style={[
+                      styles.optionButton,
+                      form.categoryId === category.id &&
+                        styles.optionButtonActive,
+                    ]}
+                    onPress={() => {
+                      updateFormField("categoryId", category.id);
+                      setCategoriesOpen(false);
+                    }}
+                  >
+                    <Text
+                      style={[
+                        styles.optionButtonText,
+                        form.categoryId === category.id &&
+                          styles.optionButtonTextActive,
+                      ]}
+                    >
+                      {category.name}
+                    </Text>
+                  </Pressable>
+                ))}
+                {categories.length === 0 ? (
+                  <Text style={styles.catalogMuted}>
+                    No hay categorias disponibles.
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          <TextField
+            label="Precio *"
+            value={form.price}
+            onChangeText={(value) =>
+              updateFormField("price", value.replace(/[^0-9]/g, ""))
+            }
+            placeholder="12990"
+            keyboardType="number-pad"
+          />
+
+          <MultilineTextField
+            label="Descripcion *"
+            value={form.description}
+            onChangeText={(value) => updateFormField("description", value)}
+            placeholder="Describe compatibilidad, estado y detalles relevantes."
+          />
+
+          <TextField
+            label="Stock *"
+            value={form.stock}
+            onChangeText={(value) =>
+              updateFormField("stock", value.replace(/[^0-9]/g, ""))
+            }
+            placeholder="10"
+            keyboardType="number-pad"
+          />
+
+          <TextField
+            label="Marca"
+            value={form.brand}
+            onChangeText={(value) => updateFormField("brand", value)}
+            placeholder="Bosch, Toyota, Castrol..."
+          />
+
+          <TextField
+            label="Tipo de producto"
+            value={form.productType}
+            onChangeText={(value) => updateFormField("productType", value)}
+            placeholder="Repuesto, accesorio, aceite..."
+          />
+
+          <TextField
+            label="Ubicacion"
+            value={form.location}
+            onChangeText={(value) => updateFormField("location", value)}
+            placeholder="Sucursal o sector"
+          />
+
+          <Text style={styles.label}>Imagen *</Text>
+          {form.imageUrl ? (
+            <Image
+              source={{ uri: form.imageUrl }}
+              style={styles.vendorProductPreview}
+            />
+          ) : null}
+
+          <Pressable style={styles.secondaryButton} onPress={pickProductImage}>
+            <Text style={styles.secondaryButtonText}>Seleccionar imagen</Text>
+          </Pressable>
+
+          <TextField
+            label="Imagen URL"
+            value={form.imageUrl}
+            onChangeText={(value) => {
+              updateFormField("imageUrl", value);
+              setSelectedProductImageDataUri("");
+            }}
+            placeholder="https://..."
+          />
+
+          <Pressable
+            style={[styles.primaryButton, saving && styles.buttonDisabled]}
+            disabled={saving}
+            onPress={submitProduct}
+          >
+            {saving ? (
+              <ActivityIndicator color="#0b1f29" />
+            ) : (
+              <Text style={styles.primaryButtonText}>
+                {editingProduct ? "Guardar cambios" : "Publicar producto"}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+      ) : null}
+
+      <Text style={styles.sectionTitle}>Productos del comercio</Text>
+      {loading ? (
+        <View style={styles.catalogStatusBox}>
+          <ActivityIndicator color="#9fe3d8" />
+          <Text style={styles.catalogMuted}>Cargando productos...</Text>
+        </View>
+      ) : null}
+
+      {!loading && products.length === 0 ? (
+        <View style={styles.catalogStatusBox}>
+          <MaterialCommunityIcons
+            name="package-variant-closed"
+            size={42}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>
+            Aun no tienes productos publicados.
+          </Text>
+        </View>
+      ) : null}
+
+      {products.map((product) => (
+        <View key={product.id} style={styles.catalogCard}>
+          {product.imageUrl ? (
+            <Image source={{ uri: product.imageUrl }} style={styles.catalogImage} />
+          ) : (
+            <View style={[styles.catalogImage, styles.catalogImageFallback]}>
+              <Text style={styles.catalogMuted}>Sin imagen</Text>
+            </View>
+          )}
+          <View style={styles.orderCardHeader}>
+            <Text style={styles.orderNumber}>{product.name}</Text>
+            <View
+              style={[
+                styles.orderStatusPill,
+                !product.isActive && styles.vendorInactivePill,
+              ]}
+            >
+              <Text style={styles.orderStatusText}>
+                {product.isActive ? "Activo" : "Inactivo"}
+              </Text>
+            </View>
+          </View>
+          <Text style={styles.orderMeta}>
+            {product.category?.name || "Sin categoria"} - Stock:{" "}
+            {product.stock}
+          </Text>
+          <Text style={styles.catalogProductPrice}>
+            {formatPrice(product.price?.amount || 0, product.price?.currency)}
+          </Text>
+          <Text style={styles.catalogProductDescription} numberOfLines={3}>
+            {product.description}
+          </Text>
+          <View style={styles.vendorProductActions}>
+            <Pressable
+              style={[styles.secondaryButton, styles.vendorActionButton]}
+              onPress={() => startEdit(product)}
+            >
+              <Text style={styles.secondaryButtonText}>Editar</Text>
+            </Pressable>
+            <Pressable
+              style={[
+                styles.secondaryButton,
+                styles.vendorActionButton,
+                !product.isActive && styles.vendorActivateButton,
+              ]}
+              onPress={() => toggleProductStatus(product)}
+            >
+              <Text style={styles.secondaryButtonText}>
+                {product.isActive ? "Desactivar" : "Activar"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ))}
+
+      <Pressable
+        style={[styles.secondaryButton, styles.backActionButton]}
+        onPress={onBack}
+      >
+        <Text style={styles.secondaryButtonText}>Volver al dashboard</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
 
 const CartScreen = ({
   session,
@@ -3742,6 +4453,7 @@ export default function App() {
   const goHome = () => setScreen("home");
   const goDashboard = () => setScreen("dashboard");
   const goCatalog = () => setScreen("catalog");
+  const goVendorProducts = () => setScreen("vendorProducts");
 
   const goOrders = async () => {
     setScreen("orders");
@@ -3990,6 +4702,7 @@ export default function App() {
           onGoFavorites={goFavorites}
           onGoOrders={goOrders}
           onGoCart={() => openCart("dashboard")}
+          onGoVendorProducts={goVendorProducts}
           cartCount={cartCount}
         />
       ) : null}
@@ -4059,6 +4772,11 @@ export default function App() {
           getCartQuantity={getCartQuantity}
         />
       ) : null}
+
+      {screen === "vendorProducts" ? (
+        <VendorProductsScreen session={session} onBack={goDashboard} />
+      ) : null}
+
       {screen === "cart" ? (
         <CartScreen
           session={session}
@@ -4365,6 +5083,13 @@ const styles = StyleSheet.create({
     color: "#f9fbfd",
     paddingHorizontal: 12,
     paddingVertical: 11,
+  },
+  textAreaControl: {
+    borderWidth: 1,
+    borderColor: "#3f6378",
+    backgroundColor: "#143042",
+    borderRadius: 12,
+    lineHeight: 20,
   },
   inputToggleButton: {
     minWidth: 46,
@@ -4800,6 +5525,71 @@ const styles = StyleSheet.create({
     marginTop: 2,
     color: "#b6d7e8",
     fontSize: 13,
+  },
+  vendorSummaryCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#112b3c",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  vendorSummaryIcon: {
+    width: 50,
+    height: 50,
+    borderRadius: 14,
+    backgroundColor: "#9fe3d8",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  vendorSummaryCopy: {
+    flex: 1,
+  },
+  vendorSummaryTitle: {
+    color: "#f6fbff",
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  vendorSummaryMeta: {
+    color: "#9cc0d4",
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 4,
+  },
+  vendorFormCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#10293a",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+  },
+  vendorProductPreview: {
+    width: "100%",
+    aspectRatio: 16 / 9,
+    borderRadius: 12,
+    backgroundColor: "#1c3c4f",
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  vendorProductActions: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 12,
+  },
+  vendorActionButton: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  vendorActivateButton: {
+    borderColor: "#ffd38a",
+  },
+  vendorInactivePill: {
+    borderColor: "#6f8798",
+    backgroundColor: "#263d4d",
   },
   cartInlineStatus: {
     color: "#9fe3d8",
