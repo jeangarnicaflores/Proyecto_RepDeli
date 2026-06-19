@@ -132,10 +132,7 @@ const getOrCreateVendorProfile = async ({
   }
 
   const name =
-    vendorName ||
-    user.name ||
-    user.email?.split("@")[0] ||
-    "Comercio RepDeli";
+    vendorName || user.name || user.email?.split("@")[0] || "Comercio RepDeli";
   const slug = await createUniqueSlug({
     delegate: tx.vendor,
     baseValue: name,
@@ -338,7 +335,8 @@ export const updateVendorProduct = async ({
     if (brand !== undefined) data.brand = brand;
     if (location !== undefined) data.location = location;
     if (productType !== undefined) data.productType = productType;
-    if (condition !== undefined) data.condition = condition || DEFAULT_CONDITION;
+    if (condition !== undefined)
+      data.condition = condition || DEFAULT_CONDITION;
 
     return tx.product.update({
       where: { id: currentProduct.id },
@@ -374,5 +372,54 @@ export const updateVendorProductStatus = async ({
       ? "Producto activado correctamente."
       : "Producto desactivado correctamente.",
     product: toVendorProduct(product),
+  };
+};
+
+export const listPublicVendorCatalog = async ({ vendorSlug }) => {
+  const vendor = await prisma.vendor.findFirst({
+    where: {
+      slug: vendorSlug,
+      isActive: true,
+    },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      city: true,
+      isActive: true,
+    },
+  });
+
+  if (!vendor) {
+    throw new HttpError(404, "Comercio no encontrado.", "VENDOR_NOT_FOUND");
+  }
+
+  const products = await prisma.product.findMany({
+    where: {
+      vendorId: vendor.id,
+      isActive: true,
+      stock: {
+        gt: 0,
+      },
+    },
+    include: productInclude,
+    orderBy: [{ category: { name: "asc" } }, { name: "asc" }],
+  });
+
+  const categoriesMap = new Map();
+
+  for (const product of products) {
+    categoriesMap.set(product.category.id, {
+      id: product.category.id,
+      name: product.category.name,
+      slug: product.category.slug,
+    });
+  }
+
+  return {
+    vendor,
+    total: products.length,
+    categories: Array.from(categoriesMap.values()),
+    products: products.map(toVendorProduct),
   };
 };

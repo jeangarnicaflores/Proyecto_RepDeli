@@ -288,3 +288,11 @@ export const validateUpdateVendorProductStatusPayload = ({ params, body }) => ({
     "INVALID_PRODUCT_STATUS",
   ),
 });
+
+export const validatePublicVendorCatalogParams = (params) => ({
+  vendorSlug: asRequiredText(
+    params?.vendorSlug,
+    "el identificador del comercio",
+    "VENDOR_SLUG_REQUIRED",
+  ),
+});

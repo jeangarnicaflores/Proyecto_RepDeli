@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   createVendorProductController,
+  listPublicVendorCatalogController,
   listVendorProductCategoriesController,
   listVendorProductsController,
   updateVendorProductController,
@@ -10,6 +11,7 @@ import {
 const router = Router();
 
 router.get("/categories", listVendorProductCategoriesController);
+router.get("/public/:vendorSlug", listPublicVendorCatalogController);
 router.get("/", listVendorProductsController);
 router.post("/", createVendorProductController);
 router.patch("/:productId/status", updateVendorProductStatusController);

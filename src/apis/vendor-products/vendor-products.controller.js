@@ -1,5 +1,6 @@
 import {
   createVendorProduct,
+  listPublicVendorCatalog,
   listVendorProductCategories,
   listVendorProducts,
   updateVendorProduct,
@@ -7,6 +8,7 @@ import {
 } from "./vendor-products.service.js";
 import {
   validateCreateVendorProductPayload,
+  validatePublicVendorCatalogParams,
   validateUpdateVendorProductPayload,
   validateUpdateVendorProductStatusPayload,
   validateVendorProductCategoriesQuery,
@@ -63,6 +65,16 @@ export const updateVendorProductStatusController = async (req, res, next) => {
       body: req.body,
     });
     const result = await updateVendorProductStatus(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listPublicVendorCatalogController = async (req, res, next) => {
+  try {
+    const payload = validatePublicVendorCatalogParams(req.params);
+    const result = await listPublicVendorCatalog(payload);
     res.json({ ok: true, data: result });
   } catch (error) {
     next(error);
