@@ -35,9 +35,11 @@ model User {
   sessions                Session[]
   termsAcceptances        TermsAcceptance[]
   favorites               Favorite[]
-  orders                  Order[]
+  orders                  Order[]   @relation("CustomerOrders")
+  deliveryOrders          Order[]   @relation("DriverOrders")
   notifications           Notification[]
   vendorProfile           Vendor?
+  driverProfile           DriverProfile?
 }
 
 model Category {
@@ -61,6 +63,18 @@ model Vendor {
   updatedAt   DateTime  @updatedAt
   products    Product[]
   ownerUser   User?     @relation(fields: [ownerUserId], references: [id], onDelete: SetNull)
+}
+
+model DriverProfile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  isAvailable Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([isAvailable])
 }
 
 model Product {
@@ -173,6 +187,8 @@ model Order {
   estimatedDeliveryMinutes Int
   estimatedDeliveryAt      DateTime
   trackingAvailable        Boolean   @default(true)
+  driverUserId             String?
+  assignedAt               DateTime?
   driverLatitude           Float?
   driverLongitude          Float?
   driverSector             String?
@@ -181,11 +197,13 @@ model Order {
   createdAt                DateTime  @default(now())
   updatedAt                DateTime  @updatedAt
 
-  user          User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User                 @relation("CustomerOrders", fields: [userId], references: [id], onDelete: Cascade)
+  driver        User?                @relation("DriverOrders", fields: [driverUserId], references: [id], onDelete: SetNull)
   items         OrderItem[]
   statusHistory OrderStatusHistory[]
 
   @@index([userId])
+  @@index([driverUserId])
   @@index([status])
   @@index([createdAt])
 }

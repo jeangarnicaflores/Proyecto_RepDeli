@@ -146,9 +146,9 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
       error?.name === "AbortError"
     ) {
       throw createAppError(
-        `Error 408: Request Timeout — El servidor no respondió dentro del tiempo límite (${
+        `Error 408: Request Timeout Ã¢â‚¬â€ El servidor no respondiÃƒÂ³ dentro del tiempo lÃƒÂ­mite (${
           API_TIMEOUT_MS / 1000
-        }s). Verifica tu conexión o intenta más tarde.`,
+        }s). Verifica tu conexiÃƒÂ³n o intenta mÃƒÂ¡s tarde.`,
         "NETWORK_TIMEOUT",
       );
     }
@@ -214,6 +214,27 @@ const ORDER_STATUS_LABELS = {
   ENTREGADO: "Entregado",
   CANCELADO: "Cancelado",
 };
+
+const DELIVERY_ROUTE_POINTS = [
+  {
+    label: "Centro",
+    sector: "Centro",
+    latitude: "-23.650900",
+    longitude: "-70.397500",
+  },
+  {
+    label: "Av. Brasil",
+    sector: "Av. Brasil",
+    latitude: "-23.657400",
+    longitude: "-70.404200",
+  },
+  {
+    label: "Destino",
+    sector: "Sector destino",
+    latitude: "-23.664200",
+    longitude: "-70.409900",
+  },
+];
 
 const getOrderStatusText = (status, fallback) =>
   fallback || ORDER_STATUS_LABELS[status] || status || "Sin estado";
@@ -424,8 +445,11 @@ const HomeScreen = ({ onGoLogin, onGoRegister }) => {
       </Text>
 
       <View style={styles.heroCard}>
-        <Text style={styles.heroTruck}>CAMION</Text>
-        <Text style={styles.heroText}>Entrega en movimiento</Text>
+        <Image
+          source={require("./assets/brand/repdeli-logo-cropped.png")}
+          style={styles.heroLogo}
+          resizeMode="contain"
+        />
       </View>
 
       <Pressable style={styles.primaryButton} onPress={onGoLogin}>
@@ -586,7 +610,7 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
     } catch (error) {
       const loginErrorMessage =
         error?.code === "INVALID_CREDENTIALS"
-          ? "Falló el acceso. Verificar nuevamente el nombre de usuario y la contraseña e intentar de nuevo."
+          ? "FallÃƒÂ³ el acceso. Verificar nuevamente el nombre de usuario y la contraseÃƒÂ±a e intentar de nuevo."
           : error.message;
 
       Alert.alert("Error al iniciar sesion", loginErrorMessage);
@@ -3147,6 +3171,606 @@ const OrdersScreen = ({ orders, loading, onRefresh, onOpenOrder, onBack }) => (
   </ScrollView>
 );
 
+const getDeliveryOriginNames = (order) => [
+  ...new Set(
+    (order?.items || [])
+      .map((item) => item.vendorName)
+      .filter((vendorName) => Boolean(vendorName)),
+  ),
+];
+
+const getDeliveryOriginLabel = (order) => {
+  const vendors = getDeliveryOriginNames(order);
+  if (vendors.length === 0) return "Comercio por confirmar";
+  if (vendors.length === 1) return vendors[0];
+  return "Varios comercios";
+};
+
+const getDeliveryShortAddress = (order) =>
+  String(order?.deliveryAddress || "Direccion pendiente").split(",")[0];
+
+const getDeliveryTime = (dateValue) => {
+  if (!dateValue) return "--:--";
+
+  try {
+    return new Intl.DateTimeFormat("es-CL", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date(dateValue));
+  } catch (_error) {
+    return "--:--";
+  }
+};
+
+const DeliveryAvailableCard = ({ order, onPress }) => (
+  <Pressable style={styles.deliveryAvailableCard} onPress={onPress}>
+    <View style={styles.deliveryAvailableTop}>
+      <Text style={styles.deliveryOrderCode}>{order.orderNumber}</Text>
+      <Text style={styles.deliveryAvailableTime}>
+        {getDeliveryTime(order.confirmedAt)}
+      </Text>
+    </View>
+    <Text style={styles.deliveryOriginLine}>
+      <MaterialCommunityIcons name="package-variant" size={12} color="#d7a06b" />{" "}
+      {getDeliveryOriginLabel(order)}
+    </Text>
+    <Text style={styles.deliveryAddressLine}>
+      <MaterialCommunityIcons name="map-marker" size={12} color="#ff4f7a" />{" "}
+      {getDeliveryShortAddress(order)}
+    </Text>
+    <View style={styles.deliveryAvailableBottom}>
+      <Text style={styles.deliveryCardStrong}>{order.itemCount || 0} items</Text>
+      <Text style={styles.deliveryCardPrice}>
+        {formatPrice(order.totals?.total || 0, order.totals?.currency || "CLP")}
+      </Text>
+    </View>
+  </Pressable>
+);
+
+const DeliveryDetailSection = ({ title, children }) => (
+  <View style={styles.deliveryDetailSection}>
+    <Text style={styles.deliverySectionLabel}>{title}</Text>
+    {children}
+  </View>
+);
+
+const DeliveryDetailScreen = ({
+  order,
+  assigning,
+  onAccept,
+  onReject,
+  onBack,
+}) => {
+  const items = order?.items || [];
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.deliveryScreenFrame,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <Pressable style={styles.deliveryBackLink} onPress={onBack}>
+        <Text style={styles.deliveryBackText}>{"<"} Volver</Text>
+      </Pressable>
+
+      <View style={styles.deliveryDetailHero}>
+        <View>
+          <Text style={styles.deliveryHeroCode}>{order.orderNumber}</Text>
+          <Text style={styles.deliveryHeroSub}>Precio por entrega:</Text>
+          <Text style={styles.deliveryHeroSub}>Estado:</Text>
+        </View>
+        <View style={styles.deliveryHeroRight}>
+          <Text style={styles.deliveryHeroPrice}>
+            {formatPrice(
+              order.totals?.deliveryFee || order.totals?.total || 0,
+              order.totals?.currency || "CLP",
+            )}
+          </Text>
+          <Text style={styles.deliveryHeroState}>
+            {getOrderStatusText(order.status, order.statusLabel)}
+          </Text>
+        </View>
+      </View>
+
+      <DeliveryDetailSection title="Comercio">
+        <Text style={styles.deliveryDetailPrimary}>
+          {getDeliveryOriginLabel(order)}
+        </Text>
+        <Text style={styles.deliveryDetailMuted}>Origen por coordinar</Text>
+      </DeliveryDetailSection>
+
+      <DeliveryDetailSection title="Cliente">
+        <Text style={styles.deliveryDetailPrimary}>
+          {order.contact?.name || order.customer?.name || "Cliente"}
+        </Text>
+        <Text style={styles.deliveryDetailMuted}>
+          <MaterialCommunityIcons name="phone" size={12} color="#ff4f7a" />{" "}
+          {order.contact?.phone || order.customer?.phone || "Telefono pendiente"}
+        </Text>
+      </DeliveryDetailSection>
+
+      <DeliveryDetailSection title="Direccion de entrega">
+        <Text style={styles.deliveryDetailPrimary}>
+          {getDeliveryShortAddress(order)}
+        </Text>
+        <Text style={styles.deliveryDetailMuted}>{order.deliveryAddress}</Text>
+      </DeliveryDetailSection>
+
+      <DeliveryDetailSection title={`Productos (${items.length} items)`}>
+        {items.slice(0, 5).map((item) => (
+          <Text key={item.id} style={styles.deliveryDetailProduct}>
+            {item.quantity}x {item.productName}
+          </Text>
+        ))}
+        {items.length > 5 ? (
+          <Text style={styles.deliveryDetailMuted}>
+            +{items.length - 5} productos mas
+          </Text>
+        ) : null}
+      </DeliveryDetailSection>
+
+      <View style={styles.deliveryActionRow}>
+        <Pressable
+          style={[styles.deliveryOutlineButton, assigning && styles.buttonDisabled]}
+          disabled={assigning}
+          onPress={onAccept}
+        >
+          {assigning ? (
+            <ActivityIndicator color="#9fe3d8" />
+          ) : (
+            <Text style={styles.deliveryOutlineButtonText}>
+              <MaterialCommunityIcons name="check" size={14} color="#ffffff" />{" "}
+              Aceptar
+            </Text>
+          )}
+        </Pressable>
+        <Pressable style={styles.deliveryOutlineButton} onPress={onReject}>
+          <Text style={styles.deliveryOutlineButtonText}>
+            <MaterialCommunityIcons name="close" size={14} color="#ffffff" />{" "}
+            Rechazar
+          </Text>
+        </Pressable>
+      </View>
+    </ScrollView>
+  );
+};
+
+const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => (
+  <ScrollView
+    contentContainerStyle={[
+      styles.deliveryScreenFrame,
+      styles.scrollContentSafeBottom,
+    ]}
+  >
+    <Pressable style={styles.deliveryBackLink} onPress={onBack}>
+      <Text style={styles.deliveryBackText}>{"<"} Volver</Text>
+    </Pressable>
+
+    <View style={styles.deliveryRouteBadge}>
+      <Text style={styles.deliveryRouteBadgeText}>
+        EN CAMINO -&gt; {order.orderNumber}
+      </Text>
+    </View>
+
+    <View style={styles.deliveryMapMock}>
+      {Array.from({ length: 8 }).map((_, index) => (
+        <View key={`v-${index}`} style={[styles.deliveryMapLineV, { left: `${index * 14}%` }]} />
+      ))}
+      {Array.from({ length: 7 }).map((_, index) => (
+        <View key={`h-${index}`} style={[styles.deliveryMapLineH, { top: `${index * 16}%` }]} />
+      ))}
+      <View style={styles.deliveryRouteDash} />
+      <View style={styles.deliveryRouteStart} />
+      <View style={styles.deliveryRouteEnd} />
+      <View style={styles.deliveryRouteEta}>
+        <Text style={styles.deliveryRouteEtaText}>8 min - 2.3 km</Text>
+      </View>
+    </View>
+
+    <View style={styles.deliveryRouteInfo}>
+      <View>
+        <Text style={styles.deliveryRouteLabel}>Destino:</Text>
+        <Text style={styles.deliveryRouteLabel}>Cliente:</Text>
+        <Text style={styles.deliveryRouteLabel}>Distancia:</Text>
+        <Text style={styles.deliveryRouteLabel}>Ubicacion GPS:</Text>
+      </View>
+      <View style={styles.deliveryRouteValues}>
+        <Text style={styles.deliveryRouteValue}>
+          {getDeliveryShortAddress(order)}
+        </Text>
+        <Text style={styles.deliveryRouteValue}>
+          {order.contact?.name || order.customer?.name || "Cliente"}
+        </Text>
+        <Text style={styles.deliveryRouteValue}>2.3 km</Text>
+        <Text style={styles.deliveryRouteValue}>
+          {DELIVERY_ROUTE_POINTS[2].latitude}, {DELIVERY_ROUTE_POINTS[2].longitude}
+        </Text>
+      </View>
+    </View>
+
+    <Pressable style={styles.deliveryOutlineButtonWide} onPress={onConfirm}>
+      <Text style={styles.deliveryOutlineButtonText}>Confirmar entrega</Text>
+    </Pressable>
+  </ScrollView>
+);
+
+const DeliveryConfirmVisualScreen = ({ order, onBack, onRoute }) => (
+  <ScrollView
+    contentContainerStyle={[
+      styles.deliveryScreenFrame,
+      styles.scrollContentSafeBottom,
+    ]}
+  >
+    <View style={styles.deliveryConfirmHero}>
+      <MaterialCommunityIcons name="check" size={54} color="#ffffff" />
+      <Text style={styles.deliveryConfirmText}>
+        Confirma que completaste la entrega de
+      </Text>
+      <Text style={styles.deliveryConfirmCode}>{order.orderNumber}</Text>
+      <Text style={styles.deliveryConfirmMuted}>
+        en {getDeliveryShortAddress(order)}
+      </Text>
+    </View>
+
+    <View style={styles.deliveryValidationCard}>
+      <Text style={styles.deliverySectionLabel}>Validacion</Text>
+      <Text style={styles.deliveryValidationLine}>OK Pedido asignado a ti</Text>
+      <Text style={styles.deliveryValidationLine}>OK GPS ubicado en zona</Text>
+      <Text style={styles.deliveryValidationLine}>OK Cliente confirmo recepcion</Text>
+      <Text style={styles.deliveryValidationState}>Estado: Listo para confirmar</Text>
+    </View>
+
+    <Pressable
+      style={styles.deliveryOutlineButtonWide}
+      onPress={() =>
+        Alert.alert(
+          "Vista visual",
+          "REP-05 queda solo visual por ahora; no se registra la entrega.",
+        )
+      }
+    >
+      <Text style={styles.deliveryOutlineButtonText}>Confirmar entrega</Text>
+    </Pressable>
+
+    <Pressable style={styles.deliveryOutlineButtonWide} onPress={onRoute}>
+      <Text style={styles.deliveryOutlineButtonText}>Volver a ruta</Text>
+    </Pressable>
+
+    <Pressable style={styles.deliveryBackLink} onPress={onBack}>
+      <Text style={styles.deliveryBackText}>{"<"} Volver a pedidos</Text>
+    </Pressable>
+  </ScrollView>
+);
+
+const DeliveryDashboardScreen = ({ session, onLogout }) => {
+  const [driver, setDriver] = useState(null);
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [availableOrders, setAvailableOrders] = useState([]);
+  const [historyOrders, setHistoryOrders] = useState([]);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [deliveryView, setDeliveryView] = useState("list");
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [savingAvailability, setSavingAvailability] = useState(false);
+  const [assigningOrderId, setAssigningOrderId] = useState(null);
+
+  const isDriverUser = session?.user?.role === "REPARTIDOR";
+  const canTakeOrders = driver?.isAvailable && !activeOrder;
+  const earningsToday = historyOrders.reduce(
+    (total, order) => total + Number(order.totals?.deliveryFee || 0),
+    0,
+  );
+
+  const loadDeliveryData = async () => {
+    if (!session?.user?.id || !isDriverUser) return;
+
+    setLoading(true);
+    setErrorMessage("");
+
+    try {
+      const userQuery = encodeURIComponent(session.user.id);
+      const [dashboardData, availableData, historyData] = await Promise.all([
+        callApi({
+          endpoint: `/deliveries/me?userId=${userQuery}`,
+          method: "GET",
+          token: session?.accessToken,
+        }),
+        callApi({
+          endpoint: `/deliveries/available-orders?userId=${userQuery}`,
+          method: "GET",
+          token: session?.accessToken,
+        }),
+        callApi({
+          endpoint: `/deliveries/history?userId=${userQuery}`,
+          method: "GET",
+          token: session?.accessToken,
+        }),
+      ]);
+
+      const nextActiveOrder =
+        dashboardData?.activeOrder || availableData?.activeOrder || null;
+      setDriver(dashboardData?.driver || availableData?.driver || null);
+      setActiveOrder(nextActiveOrder);
+      setAvailableOrders(availableData?.orders || []);
+      setHistoryOrders(historyData?.orders || []);
+
+      if (nextActiveOrder && deliveryView === "list") {
+        setSelectedOrder(nextActiveOrder);
+      }
+    } catch (error) {
+      setErrorMessage(
+        error.message || "No se pudo cargar la gestion de entregas.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDeliveryData();
+  }, [session?.user?.id, isDriverUser]);
+
+  useEffect(() => {
+    if (!isDriverUser || deliveryView !== "list") return undefined;
+
+    const intervalId = setInterval(() => {
+      loadDeliveryData();
+    }, 12000);
+
+    return () => clearInterval(intervalId);
+  }, [isDriverUser, deliveryView, session?.user?.id]);
+
+  const updateAvailability = async (nextValue) => {
+    if (!session?.user?.id || savingAvailability) return;
+
+    setSavingAvailability(true);
+    setErrorMessage("");
+
+    try {
+      const data = await callApi({
+        endpoint: "/deliveries/availability",
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          userId: session.user.id,
+          isAvailable: nextValue,
+        },
+      });
+
+      setDriver(data?.driver || null);
+      setActiveOrder(data?.activeOrder || activeOrder);
+      await loadDeliveryData();
+    } catch (error) {
+      Alert.alert(
+        "Disponibilidad",
+        error.message || "No se pudo actualizar la disponibilidad.",
+      );
+    } finally {
+      setSavingAvailability(false);
+    }
+  };
+
+  const assignOrder = async (orderId) => {
+    if (!session?.user?.id || assigningOrderId) return;
+
+    setAssigningOrderId(orderId);
+    setErrorMessage("");
+
+    try {
+      const data = await callApi({
+        endpoint: `/deliveries/orders/${orderId}/assign`,
+        method: "POST",
+        token: session?.accessToken,
+        body: {
+          userId: session.user.id,
+        },
+      });
+
+      const nextOrder = data?.order || null;
+      setActiveOrder(nextOrder);
+      setSelectedOrder(nextOrder);
+      setDeliveryView("route");
+      setAvailableOrders((current) =>
+        current.filter((order) => order.id !== orderId),
+      );
+      await loadDeliveryData();
+    } catch (error) {
+      Alert.alert(
+        "Pedido",
+        error.message ||
+          "No se pudo tomar el pedido. Puede haber sido tomado por otro repartidor.",
+      );
+      setDeliveryView("list");
+      await loadDeliveryData();
+    } finally {
+      setAssigningOrderId(null);
+    }
+  };
+
+  const openDetail = (order) => {
+    setSelectedOrder(order);
+    setDeliveryView("detail");
+  };
+
+  const openRoute = (order = activeOrder || selectedOrder) => {
+    if (!order) return;
+    setSelectedOrder(order);
+    setDeliveryView("route");
+  };
+
+  if (!isDriverUser) {
+    return (
+      <ScrollView
+        contentContainerStyle={[
+          styles.catalogContainer,
+          styles.scrollContentSafeBottom,
+        ]}
+      >
+        <Text style={styles.formTitle}>Gestion de entregas</Text>
+        <View style={styles.catalogStatusBox}>
+          <MaterialCommunityIcons
+            name="truck-delivery-outline"
+            size={42}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>
+            Esta vista esta disponible para usuarios repartidores.
+          </Text>
+        </View>
+      </ScrollView>
+    );
+  }
+
+  if (deliveryView === "detail" && selectedOrder) {
+    return (
+      <DeliveryDetailScreen
+        order={selectedOrder}
+        assigning={assigningOrderId === selectedOrder.id}
+        onAccept={() => assignOrder(selectedOrder.id)}
+        onReject={() => {
+          setSelectedOrder(null);
+          setDeliveryView("list");
+        }}
+        onBack={() => setDeliveryView("list")}
+      />
+    );
+  }
+
+  if (deliveryView === "route" && (selectedOrder || activeOrder)) {
+    const routeOrder = selectedOrder || activeOrder;
+    return (
+      <DeliveryRouteVisualScreen
+        order={routeOrder}
+        onBack={() => setDeliveryView("list")}
+        onConfirm={() => setDeliveryView("confirm")}
+      />
+    );
+  }
+
+  if (deliveryView === "confirm" && (selectedOrder || activeOrder)) {
+    const confirmOrder = selectedOrder || activeOrder;
+    return (
+      <DeliveryConfirmVisualScreen
+        order={confirmOrder}
+        onBack={() => setDeliveryView("list")}
+        onRoute={() => setDeliveryView("route")}
+      />
+    );
+  }
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.deliveryScreenFrame,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.deliveryProfileCard}>
+        <View>
+          <Text style={styles.deliveryDriverName}>
+            {session?.user?.name || "Repartidor"}
+          </Text>
+          <Text style={styles.deliveryDriverStatus}>
+            {driver?.isAvailable ? "Disponible para entregas" : "No disponible"}
+          </Text>
+        </View>
+        {savingAvailability ? (
+          <ActivityIndicator color="#9fe3d8" />
+        ) : (
+          <ToggleSwitch
+            value={Boolean(driver?.isAvailable)}
+            onValueChange={updateAvailability}
+          />
+        )}
+      </View>
+
+      <View style={styles.deliveryEarningsCard}>
+        <Text style={styles.deliveryEarningsLabel}>Ganancias hoy</Text>
+        <Text style={styles.deliveryEarningsValue}>
+          {formatPrice(earningsToday, "CLP")}
+        </Text>
+        <Text style={styles.deliveryEarningsSub}>
+          {historyOrders.length} entregas completadas
+        </Text>
+      </View>
+
+      {activeOrder ? (
+        <Pressable
+          style={styles.deliveryActiveCard}
+          onPress={() => openRoute(activeOrder)}
+        >
+          <Text style={styles.deliverySectionTitle}>Pedido activo</Text>
+          <Text style={styles.deliveryOrderCode}>{activeOrder.orderNumber}</Text>
+          <Text style={styles.deliveryAddressLine}>
+            {getDeliveryShortAddress(activeOrder)}
+          </Text>
+          <Text style={styles.deliveryCardStrong}>Ver ruta visual</Text>
+        </Pressable>
+      ) : null}
+
+      <Text style={styles.deliveryListTitle}>Pedidos disponibles</Text>
+
+      {errorMessage ? (
+        <View style={styles.deliveryEmptyCard}>
+          <Text style={styles.catalogErrorText}>{errorMessage}</Text>
+          <Pressable style={styles.secondaryButton} onPress={loadDeliveryData}>
+            <Text style={styles.secondaryButtonText}>Reintentar</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {loading ? (
+        <View style={styles.deliveryEmptyCard}>
+          <ActivityIndicator color="#20b2aa" />
+          <Text style={styles.catalogMuted}>Cargando pedidos...</Text>
+        </View>
+      ) : null}
+
+      {!loading && !driver?.isAvailable ? (
+        <View style={styles.deliveryEmptyCard}>
+          <MaterialCommunityIcons
+            name="pause-circle-outline"
+            size={38}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>
+            Activa tu disponibilidad para ver pedidos.
+          </Text>
+        </View>
+      ) : null}
+
+      {!loading && canTakeOrders && availableOrders.length === 0 ? (
+        <View style={styles.deliveryEmptyCard}>
+          <MaterialCommunityIcons
+            name="clipboard-text-outline"
+            size={38}
+            color="#9fe3d8"
+          />
+          <Text style={styles.catalogMuted}>
+            No hay pedidos disponibles.
+          </Text>
+        </View>
+      ) : null}
+
+      {!loading && canTakeOrders
+        ? availableOrders.map((order) => (
+            <DeliveryAvailableCard
+              key={order.id}
+              order={order}
+              onPress={() => openDetail(order)}
+            />
+          ))
+        : null}
+
+      <Pressable style={styles.profileLogoutButton} onPress={onLogout}>
+        <Text style={styles.profileLogoutText}>Cerrar sesion</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
+
 const TrackingMapPreview = ({ tracking, statusLabel }) => {
   const progress = Math.max(
     0,
@@ -3316,14 +3940,14 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
 
     Alert.alert(
       "Cancelar pedido",
-      "¿Seguro que deseas cancelar este pedido? Esta acción quedará registrada en el historial.",
+      "Ã‚Â¿Seguro que deseas cancelar este pedido? Esta acciÃƒÂ³n quedarÃƒÂ¡ registrada en el historial.",
       [
         {
           text: "No",
           style: "cancel",
         },
         {
-          text: "Sí, cancelar",
+          text: "SÃƒÂ­, cancelar",
           style: "destructive",
           onPress: async () => {
             setCancelling(true);
@@ -3338,7 +3962,7 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
                 body: {
                   status: "CANCELADO",
                   message:
-                    "Pedido cancelado por el usuario desde la aplicación.",
+                    "Pedido cancelado por el usuario desde la aplicaciÃƒÂ³n.",
                 },
               });
 
@@ -4691,20 +5315,24 @@ export default function App() {
       ) : null}
 
       {screen === "dashboard" ? (
-        <DashboardScreen
-          session={session}
-          onLogout={onLogout}
-          onGoChangePassword={() => setScreen("changePassword")}
-          onGoProfile={() => setScreen("profile")}
-          onGoPreferences={() => setScreen("preferences")}
-          onGoNotifications={() => setScreen("notifications")}
-          onGoCatalog={goCatalog}
-          onGoFavorites={goFavorites}
-          onGoOrders={goOrders}
-          onGoCart={() => openCart("dashboard")}
-          onGoVendorProducts={goVendorProducts}
-          cartCount={cartCount}
-        />
+        session?.user?.role === "REPARTIDOR" ? (
+          <DeliveryDashboardScreen session={session} onLogout={onLogout} />
+        ) : (
+          <DashboardScreen
+            session={session}
+            onLogout={onLogout}
+            onGoChangePassword={() => setScreen("changePassword")}
+            onGoProfile={() => setScreen("profile")}
+            onGoPreferences={() => setScreen("preferences")}
+            onGoNotifications={() => setScreen("notifications")}
+            onGoCatalog={goCatalog}
+            onGoFavorites={goFavorites}
+            onGoOrders={goOrders}
+            onGoCart={() => openCart("dashboard")}
+            onGoVendorProducts={goVendorProducts}
+            cartCount={cartCount}
+          />
+        )
       ) : null}
 
       {screen === "changePassword" ? (
@@ -4901,23 +5529,19 @@ const styles = StyleSheet.create({
     marginBottom: 34,
     width: "100%",
     borderRadius: 22,
-    paddingVertical: 24,
-    paddingHorizontal: 20,
-    backgroundColor: "#152d3e",
+    minHeight: 168,
+    paddingVertical: 12,
+    paddingHorizontal: 18,
+    backgroundColor: "#ffffff",
     borderWidth: 1,
     borderColor: "#2f9e9a",
     alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
   },
-  heroText: {
-    color: "#dff5f2",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  heroTruck: {
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: 1.6,
-    marginBottom: 8,
+  heroLogo: {
+    width: "100%",
+    height: 142,
   },
   catalogContainer: {
     flexGrow: 1,
@@ -6033,6 +6657,496 @@ const styles = StyleSheet.create({
     color: "#90fff9",
     fontSize: 12,
     fontWeight: "900",
+  },
+  deliveryScreenFrame: {
+    flexGrow: 1,
+    paddingHorizontal: 26,
+    paddingTop: 28,
+    paddingBottom: 34,
+    backgroundColor: "#061a2c",
+  },
+  deliveryProfileCard: {
+    minHeight: 58,
+    borderWidth: 1,
+    borderColor: "#00d9d9",
+    backgroundColor: "#073f51",
+    borderRadius: 9,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 10,
+  },
+  deliveryDriverName: {
+    color: "#ffffff",
+    fontSize: 15,
+    fontWeight: "900",
+  },
+  deliveryDriverStatus: {
+    color: "#bcefff",
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 3,
+  },
+  deliveryEarningsCard: {
+    minHeight: 84,
+    borderRadius: 9,
+    backgroundColor: "#15c8c6",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 28,
+  },
+  deliveryEarningsLabel: {
+    color: "#063044",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  deliveryEarningsValue: {
+    color: "#051827",
+    fontSize: 25,
+    fontWeight: "900",
+    marginTop: 4,
+  },
+  deliveryEarningsSub: {
+    color: "#07515d",
+    fontSize: 11,
+    fontWeight: "800",
+    marginTop: 4,
+  },
+  deliveryListTitle: {
+    color: "#00f0ff",
+    fontSize: 12,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    marginBottom: 13,
+  },
+  deliveryAvailableCard: {
+    borderWidth: 1,
+    borderColor: "#0fa6bd",
+    backgroundColor: "#0b4254",
+    borderRadius: 7,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  deliveryAvailableTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    marginBottom: 5,
+  },
+  deliveryOrderCode: {
+    color: "#00f0ff",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  deliveryAvailableTime: {
+    color: "#a7c2cc",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  deliveryOriginLine: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "800",
+    lineHeight: 17,
+  },
+  deliveryAddressLine: {
+    color: "#c7dde5",
+    fontSize: 11,
+    fontWeight: "700",
+    lineHeight: 17,
+  },
+  deliveryAvailableBottom: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    marginTop: 8,
+  },
+  deliveryCardStrong: {
+    color: "#ffffff",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  deliveryCardPrice: {
+    color: "#00f0ff",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  deliveryEmptyCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#113247",
+    borderRadius: 9,
+    padding: 16,
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 12,
+  },
+  deliveryActiveCard: {
+    borderWidth: 1,
+    borderColor: "#00d9d9",
+    backgroundColor: "#073f51",
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 18,
+  },
+  deliverySectionTitle: {
+    color: "#00f0ff",
+    fontSize: 11,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    marginBottom: 6,
+  },
+  deliveryBackLink: {
+    alignSelf: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    marginBottom: 8,
+  },
+  deliveryBackText: {
+    color: "#00f0ff",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  deliveryDetailHero: {
+    borderWidth: 1,
+    borderColor: "#0ec7d8",
+    backgroundColor: "#073f51",
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 18,
+  },
+  deliveryHeroCode: {
+    color: "#00f0ff",
+    fontSize: 18,
+    fontWeight: "900",
+    marginBottom: 8,
+  },
+  deliveryHeroSub: {
+    color: "#bcefff",
+    fontSize: 11,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  deliveryHeroRight: {
+    alignItems: "flex-end",
+    justifyContent: "flex-end",
+  },
+  deliveryHeroPrice: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "900",
+    marginBottom: 8,
+  },
+  deliveryHeroState: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  deliveryDetailSection: {
+    borderWidth: 1,
+    borderColor: "#2d6376",
+    backgroundColor: "#15394d",
+    borderRadius: 7,
+    padding: 12,
+    marginBottom: 18,
+  },
+  deliverySectionLabel: {
+    color: "#00f0ff",
+    fontSize: 11,
+    fontWeight: "900",
+    textTransform: "uppercase",
+    marginBottom: 9,
+  },
+  deliveryDetailPrimary: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "800",
+    lineHeight: 18,
+  },
+  deliveryDetailMuted: {
+    color: "#c7dde5",
+    fontSize: 11,
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  deliveryDetailProduct: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "800",
+    lineHeight: 19,
+  },
+  deliveryActionRow: {
+    flexDirection: "row",
+    gap: 9,
+    marginTop: 12,
+  },
+  deliveryOutlineButton: {
+    flex: 1,
+    minHeight: 31,
+    borderWidth: 1,
+    borderColor: "#4c86a0",
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#0d3147",
+  },
+  deliveryOutlineButtonWide: {
+    minHeight: 34,
+    borderWidth: 1,
+    borderColor: "#4c86a0",
+    borderRadius: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#0d3147",
+    marginBottom: 16,
+  },
+  deliveryOutlineButtonText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  deliveryRouteBadge: {
+    borderWidth: 1,
+    borderColor: "#00f0ff",
+    borderRadius: 7,
+    minHeight: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 18,
+  },
+  deliveryRouteBadgeText: {
+    color: "#00f0ff",
+    fontSize: 12,
+    fontWeight: "900",
+  },
+  deliveryMapMock: {
+    height: 224,
+    borderRadius: 8,
+    overflow: "hidden",
+    backgroundColor: "#195979",
+    marginBottom: 20,
+    position: "relative",
+  },
+  deliveryMapLineV: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    width: 1,
+    backgroundColor: "rgba(128, 216, 230, 0.13)",
+  },
+  deliveryMapLineH: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    height: 1,
+    backgroundColor: "rgba(128, 216, 230, 0.13)",
+  },
+  deliveryRouteDash: {
+    position: "absolute",
+    left: 72,
+    top: 95,
+    width: 205,
+    borderTopWidth: 1.5,
+    borderTopColor: "#00d9d9",
+    borderStyle: "dashed",
+    transform: [{ rotate: "31deg" }],
+    opacity: 0.6,
+  },
+  deliveryRouteStart: {
+    position: "absolute",
+    left: 50,
+    top: 57,
+    width: 11,
+    height: 11,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderColor: "#03121b",
+    backgroundColor: "#00f0ff",
+  },
+  deliveryRouteEnd: {
+    position: "absolute",
+    right: 36,
+    bottom: 31,
+    width: 7,
+    height: 7,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: "#03121b",
+    backgroundColor: "#ff4f7a",
+  },
+  deliveryRouteEta: {
+    position: "absolute",
+    left: 12,
+    bottom: 12,
+    borderWidth: 1,
+    borderColor: "#00f0ff",
+    borderRadius: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
+    backgroundColor: "#087383",
+  },
+  deliveryRouteEtaText: {
+    color: "#00f0ff",
+    fontSize: 11,
+    fontWeight: "900",
+  },
+  deliveryRouteInfo: {
+    borderWidth: 1,
+    borderColor: "#0fa6bd",
+    backgroundColor: "#0b4254",
+    borderRadius: 8,
+    padding: 12,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 20,
+  },
+  deliveryRouteLabel: {
+    color: "#bcefff",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 21,
+  },
+  deliveryRouteValues: {
+    flex: 1,
+    alignItems: "flex-end",
+  },
+  deliveryRouteValue: {
+    color: "#00f0ff",
+    fontSize: 12,
+    fontWeight: "900",
+    lineHeight: 21,
+    textAlign: "right",
+  },
+  deliveryConfirmHero: {
+    borderWidth: 1,
+    borderColor: "#00f0ff",
+    backgroundColor: "#073f51",
+    borderRadius: 7,
+    alignItems: "center",
+    paddingVertical: 22,
+    paddingHorizontal: 16,
+    marginBottom: 24,
+  },
+  deliveryConfirmText: {
+    color: "#ffffff",
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 8,
+    textAlign: "center",
+  },
+  deliveryConfirmCode: {
+    color: "#00f0ff",
+    fontSize: 13,
+    fontWeight: "900",
+    marginTop: 6,
+  },
+  deliveryConfirmMuted: {
+    color: "#bcefff",
+    fontSize: 11,
+    fontWeight: "700",
+    marginTop: 7,
+  },
+  deliveryValidationCard: {
+    borderWidth: 1,
+    borderColor: "#2d6376",
+    backgroundColor: "#15394d",
+    borderRadius: 7,
+    padding: 12,
+    marginBottom: 18,
+  },
+  deliveryValidationLine: {
+    color: "#ffffff",
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  deliveryValidationState: {
+    color: "#00f0ff",
+    fontSize: 12,
+    fontWeight: "900",
+    marginTop: 14,
+  },
+  deliveryControlCard: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    backgroundColor: "#10293a",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+  },
+  deliveryAvailabilityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  deliveryAvailabilityCopy: {
+    flex: 1,
+  },
+  deliveryWarningText: {
+    color: "#ffd38a",
+    fontSize: 13,
+    fontWeight: "800",
+    lineHeight: 18,
+    marginTop: 10,
+  },
+  deliveryRouteGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 10,
+    marginBottom: 8,
+  },
+  deliveryLocationGrid: {
+    gap: 8,
+  },
+  deliveryItemRow: {
+    borderTopWidth: 1,
+    borderTopColor: "#1f4256",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingTop: 8,
+    marginTop: 8,
+  },
+  deliveryItemName: {
+    flex: 1,
+    color: "#f6fbff",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  deliveryItemPrice: {
+    color: "#9fe3d8",
+    fontSize: 13,
+    fontWeight: "900",
+  },
+  deliveryTrackingMini: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 10,
+  },
+  deliveryTrackingText: {
+    flex: 1,
+    color: "#c9deea",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  deliveryCardAction: {
+    marginTop: 12,
+    marginBottom: 0,
   },
   liveTrackingCard: {
     borderWidth: 1,
