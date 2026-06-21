@@ -53,6 +53,28 @@ const asBoolean = (value, fieldName, errorCode) => {
   throw new HttpError(400, `${fieldName} debe ser true o false.`, errorCode);
 };
 
+const asCoordinate = (value, fieldName, errorCode, min, max) => {
+  const numberValue = Number(value);
+
+  if (!Number.isFinite(numberValue)) {
+    throw new HttpError(
+      400,
+      `${fieldName} debe ser un numero valido.`,
+      errorCode,
+    );
+  }
+
+  if (numberValue < min || numberValue > max) {
+    throw new HttpError(
+      400,
+      `${fieldName} esta fuera del rango permitido.`,
+      errorCode,
+    );
+  }
+
+  return numberValue;
+};
+
 const requireUserId = (source) =>
   asRequiredText(
     source?.userId,
@@ -84,4 +106,31 @@ export const validateAvailabilityPayload = (body) => ({
 export const validateDeliveryOrderActionPayload = ({ params, body }) => ({
   ...validateOrderParams(params),
   userId: requireUserId(body),
+});
+
+export const validateDeliveryLocationPayload = ({ params, body }) => ({
+  ...validateOrderParams(params),
+  userId: requireUserId(body),
+  latitude: asCoordinate(
+    body?.latitude,
+    "La latitud",
+    "INVALID_DRIVER_LATITUDE",
+    -90,
+    90,
+  ),
+  longitude: asCoordinate(
+    body?.longitude,
+    "La longitud",
+    "INVALID_DRIVER_LONGITUDE",
+    -180,
+    180,
+  ),
+  sector: asBoundedText({
+    value: body?.sector,
+    fieldName: "El sector",
+    errorCode: "INVALID_DRIVER_SECTOR",
+    min: 2,
+    max: 80,
+    required: false,
+  }),
 });

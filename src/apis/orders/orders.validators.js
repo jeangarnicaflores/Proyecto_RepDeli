@@ -249,3 +249,58 @@ export const validateUpdateOrderStatusPayload = ({ params, query, body }) => {
     message,
   };
 };
+
+export const validateVendorOrdersQuery = (query) => {
+  const userId = asRequiredText(
+    query?.userId,
+    "el identificador del vendedor",
+    "USER_ID_REQUIRED",
+  );
+
+  return { userId };
+};
+
+export const validateVendorOrderStatusPayload = ({ params, body }) => {
+  const orderId = asRequiredText(
+    params?.orderId,
+    "el identificador del pedido",
+    "ORDER_ID_REQUIRED",
+  );
+
+  const userId = asRequiredText(
+    body?.userId,
+    "el identificador del vendedor",
+    "USER_ID_REQUIRED",
+  );
+
+  const status = asRequiredText(
+    body?.status,
+    "el estado del pedido",
+    "ORDER_STATUS_REQUIRED",
+  ).toUpperCase();
+
+  const allowedStatuses = new Set(["EN_PREPARACION", "DESPACHADO"]);
+
+  if (!allowedStatuses.has(status)) {
+    throw new HttpError(
+      400,
+      "El vendedor solo puede cambiar el pedido a EN_PREPARACION o DESPACHADO.",
+      "INVALID_VENDOR_ORDER_STATUS",
+    );
+  }
+
+  const message = asBoundedText({
+    value: body?.message,
+    fieldName: "El mensaje del estado",
+    errorCode: "INVALID_STATUS_MESSAGE",
+    min: 1,
+    max: 180,
+  });
+
+  return {
+    orderId,
+    userId,
+    status,
+    message,
+  };
+};

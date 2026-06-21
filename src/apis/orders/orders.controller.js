@@ -3,13 +3,17 @@ import {
   getOrderDetail,
   getOrderTracking,
   listOrders,
+  listVendorOrders,
   updateOrderStatus,
+  updateVendorOrderStatus,
 } from "./orders.service.js";
 import {
   validateCreateOrderPayload,
   validateListOrdersQuery,
   validateOrderDetailPayload,
   validateUpdateOrderStatusPayload,
+  validateVendorOrdersQuery,
+  validateVendorOrderStatusPayload,
 } from "./orders.validators.js";
 
 export const createOrderController = async (req, res, next) => {
@@ -67,6 +71,30 @@ export const updateOrderStatusController = async (req, res, next) => {
     });
 
     const result = await updateOrderStatus(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const listVendorOrdersController = async (req, res, next) => {
+  try {
+    const payload = validateVendorOrdersQuery(req.query);
+    const result = await listVendorOrders(payload);
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateVendorOrderStatusController = async (req, res, next) => {
+  try {
+    const payload = validateVendorOrderStatusPayload({
+      params: req.params,
+      body: req.body,
+    });
+
+    const result = await updateVendorOrderStatus(payload);
     res.json({ ok: true, data: result });
   } catch (error) {
     next(error);

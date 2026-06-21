@@ -80,7 +80,8 @@ const toDeliveryOrder = (order) => ({
   statusLabel: getOrderStatusLabel(order.status),
   deliveryAddress: order.deliveryAddress,
   paymentMethod: order.paymentMethod,
-  paymentMethodLabel: PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod,
+  paymentMethodLabel:
+    PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod,
   contact: {
     name: order.contactName,
     phone: order.contactPhone,
@@ -105,7 +106,8 @@ const toDeliveryOrder = (order) => ({
   createdAt: order.createdAt,
   updatedAt: order.updatedAt,
   liveTracking: {
-    available: order.trackingAvailable !== false && isActiveDeliveryStatus(order.status),
+    available:
+      order.trackingAvailable !== false && isActiveDeliveryStatus(order.status),
     city: "Antofagasta",
     sector: order.driverSector || "Ultimo estado disponible",
     latitude: order.driverLatitude,
@@ -269,7 +271,9 @@ export const updateDriverAvailability = async ({ userId, isAvailable }) => {
       ? "Disponibilidad activada correctamente."
       : "Disponibilidad desactivada correctamente.",
     driver: toDriverProfile(result.profile),
-    activeOrder: result.activeOrder ? toDeliveryOrder(result.activeOrder) : null,
+    activeOrder: result.activeOrder
+      ? toDeliveryOrder(result.activeOrder)
+      : null,
   };
 };
 
@@ -347,12 +351,12 @@ export const assignDeliveryOrder = async ({ userId, orderId }) => {
       data: {
         driverUserId: userId,
         assignedAt: now,
-        status: "EN_CAMINO",
-        trackingAvailable: true,
+        status: "DESPACHADO",
+        trackingAvailable: false,
         statusHistory: {
           create: {
-            status: "EN_CAMINO",
-            message: "Pedido asignado a repartidor y en camino.",
+            status: "DESPACHADO",
+            message: "Pedido asignado a repartidor y listo para iniciar ruta.",
           },
         },
       },
@@ -364,7 +368,7 @@ export const assignDeliveryOrder = async ({ userId, orderId }) => {
     userId: assignedOrder.userId,
     orderId: assignedOrder.id,
     type: "ORDER_STATUS_CHANGED",
-    title: "Tu pedido va en camino",
+    title: "Pedido asignado",
     message: `El pedido ${assignedOrder.orderNumber} fue asignado a un repartidor.`,
   });
 
@@ -389,5 +393,196 @@ export const listDeliveryHistory = async ({ userId }) => {
   return {
     total: orders.length,
     orders: orders.map(toDeliveryOrder),
+  };
+};
+export const updateDeliveryLocation = async ({
+  userId,
+  orderId,
+  latitude,
+  longitude,
+  sector = null,
+}) => {
+  const order = await prisma.$transaction(async (tx) => {
+    await assertDriverUser(tx, userId);
+
+    const currentOrder = await tx.order.findFirst({
+      where: {
+        id: orderId,
+        driverUserId: userId,
+      },
+      include: orderInclude,
+    });
+
+    if (!currentOrder) {
+      throw new HttpError(
+        404,
+        "Pedido no encontrado o no asignado a este repartidor.",
+        "DELIVERY_ORDER_NOT_FOUND",
+      );
+    }
+
+    if (currentOrder.status !== "EN_CAMINO") {
+      throw new HttpError(
+        409,
+        "Solo se puede enviar ubicacion cuando el pedido esta en camino.",
+        "DELIVERY_LOCATION_ONLY_EN_CAMINO",
+      );
+    }
+
+    if (currentOrder.trackingAvailable === false) {
+      throw new HttpError(
+        409,
+        "El seguimiento de este pedido no esta disponible.",
+        "DELIVERY_TRACKING_DISABLED",
+      );
+    }
+
+    return tx.order.update({
+      where: { id: currentOrder.id },
+      data: {
+        driverLatitude: latitude,
+        driverLongitude: longitude,
+        driverSector: sector || "Ubicacion actual del repartidor",
+        driverUpdatedAt: new Date(),
+        trackingAvailable: true,
+      },
+      include: orderInclude,
+    });
+  });
+
+  return {
+    message: "Ubicacion actualizada correctamente.",
+    order: toDeliveryOrder(order),
+  };
+};
+export const markDeliveryOrderOnWay = async ({ userId, orderId }) => {
+  const order = await prisma.$transaction(async (tx) => {
+    await assertDriverUser(tx, userId);
+
+    const currentOrder = await tx.order.findFirst({
+      where: {
+        id: orderId,
+        driverUserId: userId,
+      },
+      include: orderInclude,
+    });
+
+    if (!currentOrder) {
+      throw new HttpError(
+        404,
+        "Pedido no encontrado o no asignado a este repartidor.",
+        "DELIVERY_ORDER_NOT_FOUND",
+      );
+    }
+
+    if (currentOrder.status !== "DESPACHADO") {
+      throw new HttpError(
+        409,
+        "Solo se puede marcar en camino un pedido despachado.",
+        "DELIVERY_ON_WAY_ONLY_DESPACHADO",
+      );
+    }
+
+    return tx.order.update({
+      where: { id: currentOrder.id },
+      data: {
+        status: "EN_CAMINO",
+        trackingAvailable: true,
+        driverUpdatedAt: new Date(),
+        statusHistory: {
+          create: {
+            status: "EN_CAMINO",
+            message: "El repartidor inició la ruta de entrega.",
+          },
+        },
+      },
+      include: orderInclude,
+    });
+  });
+
+  await notifyCustomer({
+    userId: order.userId,
+    orderId: order.id,
+    type: "ORDER_STATUS_CHANGED",
+    title: "Tu pedido va en camino",
+    message: `El pedido ${order.orderNumber} ya inició la ruta de entrega.`,
+  });
+
+  return {
+    message: "Pedido marcado como en camino correctamente.",
+    order: toDeliveryOrder(order),
+  };
+};
+
+export const confirmDeliveryOrder = async ({ userId, orderId }) => {
+  const result = await prisma.$transaction(async (tx) => {
+    const user = await assertDriverUser(tx, userId);
+    const profile = await getOrCreateDriverProfile({ tx, user });
+
+    const currentOrder = await tx.order.findFirst({
+      where: {
+        id: orderId,
+        driverUserId: userId,
+      },
+      include: orderInclude,
+    });
+
+    if (!currentOrder) {
+      throw new HttpError(
+        404,
+        "Pedido no encontrado o no asignado a este repartidor.",
+        "DELIVERY_ORDER_NOT_FOUND",
+      );
+    }
+
+    if (currentOrder.status !== "EN_CAMINO") {
+      throw new HttpError(
+        409,
+        "Solo se puede confirmar la entrega de un pedido en camino.",
+        "DELIVERY_CONFIRM_ONLY_EN_CAMINO",
+      );
+    }
+
+    const deliveredOrder = await tx.order.update({
+      where: { id: currentOrder.id },
+      data: {
+        status: "ENTREGADO",
+        trackingAvailable: false,
+        driverUpdatedAt: new Date(),
+        statusHistory: {
+          create: {
+            status: "ENTREGADO",
+            message: "Pedido entregado correctamente por el repartidor.",
+          },
+        },
+      },
+      include: orderInclude,
+    });
+
+    const updatedProfile = await tx.driverProfile.update({
+      where: { id: profile.id },
+      data: {
+        isAvailable: true,
+      },
+    });
+
+    return {
+      order: deliveredOrder,
+      profile: updatedProfile,
+    };
+  });
+
+  await notifyCustomer({
+    userId: result.order.userId,
+    orderId: result.order.id,
+    type: "ORDER_DELIVERED",
+    title: "Pedido entregado",
+    message: `El pedido ${result.order.orderNumber} fue entregado correctamente.`,
+  });
+
+  return {
+    message: "Entrega confirmada correctamente.",
+    order: toDeliveryOrder(result.order),
+    driver: toDriverProfile(result.profile),
   };
 };

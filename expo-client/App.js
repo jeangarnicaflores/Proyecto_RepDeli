@@ -1934,7 +1934,8 @@ const buildEmptyVendorProductForm = (session) => ({
 });
 
 const buildVendorProductFormFromProduct = (product, vendor, session) => ({
-  vendorName: vendor?.name || product?.vendor?.name || session?.user?.name || "",
+  vendorName:
+    vendor?.name || product?.vendor?.name || session?.user?.name || "",
   vendorCity: vendor?.city || product?.vendor?.city || "",
   name: product?.name || "",
   categoryId: product?.category?.id || "",
@@ -1951,6 +1952,9 @@ const buildVendorProductFormFromProduct = (product, vendor, session) => ({
 const VendorProductsScreen = ({ session, onBack }) => {
   const [products, setProducts] = useState([]);
   const [vendor, setVendor] = useState(null);
+  const [vendorOrders, setVendorOrders] = useState([]);
+  const [loadingVendorOrders, setLoadingVendorOrders] = useState(false);
+  const [updatingVendorOrderId, setUpdatingVendorOrderId] = useState(null);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -2021,6 +2025,72 @@ const VendorProductsScreen = ({ session, onBack }) => {
       setErrorMessage(error.message || "No se pudieron cargar productos.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadVendorOrders = async () => {
+    if (!session?.user?.id || !isVendorUser) return;
+
+    setLoadingVendorOrders(true);
+
+    try {
+      const queryString = toQueryString({ userId: session.user.id });
+      const data = await callApi({
+        endpoint: `/orders/vendor?${queryString}`,
+        method: "GET",
+        token: session?.accessToken,
+      });
+
+      setVendorOrders(data?.orders || []);
+    } catch (error) {
+      Alert.alert(
+        "Pedidos del comercio",
+        error.message || "No se pudieron cargar los pedidos del comercio.",
+      );
+    } finally {
+      setLoadingVendorOrders(false);
+    }
+  };
+
+  const updateVendorOrder = async (order, status) => {
+    if (!session?.user?.id || !order?.id || updatingVendorOrderId) return;
+
+    setUpdatingVendorOrderId(order.id);
+
+    try {
+      const data = await callApi({
+        endpoint: `/orders/${order.id}/vendor-status`,
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          userId: session.user.id,
+          status,
+        },
+      });
+
+      const updatedOrder = data?.order || { ...order, status };
+
+      setVendorOrders((currentOrders) =>
+        currentOrders.map((item) =>
+          item.id === updatedOrder.id ? updatedOrder : item,
+        ),
+      );
+
+      await loadVendorOrders();
+
+      Alert.alert(
+        "Pedido actualizado",
+        status === "EN_PREPARACION"
+          ? "El pedido ahora esta en preparacion."
+          : "El pedido fue despachado correctamente.",
+      );
+    } catch (error) {
+      Alert.alert(
+        "Pedido",
+        error.message || "No se pudo actualizar el estado del pedido.",
+      );
+    } finally {
+      setUpdatingVendorOrderId(null);
     }
   };
 
@@ -2260,6 +2330,7 @@ const VendorProductsScreen = ({ session, onBack }) => {
   useEffect(() => {
     loadProducts();
     loadCategories();
+    loadVendorOrders();
   }, [session?.user?.id, session?.user?.role]);
 
   if (!isVendorUser) {
@@ -2305,7 +2376,13 @@ const VendorProductsScreen = ({ session, onBack }) => {
             Publica, edita y controla la visibilidad de tus productos.
           </Text>
         </View>
-        <Pressable style={styles.headerBackShortcut} onPress={loadProducts}>
+        <Pressable
+          style={styles.headerBackShortcut}
+          onPress={() => {
+            loadProducts();
+            loadVendorOrders();
+          }}
+        >
           {loading ? (
             <ActivityIndicator color="#9fe3d8" />
           ) : (
@@ -2337,6 +2414,94 @@ const VendorProductsScreen = ({ session, onBack }) => {
           <Text style={styles.catalogErrorText}>{errorMessage}</Text>
         </View>
       ) : null}
+
+      <Text style={styles.sectionTitle}>Pedidos del comercio</Text>
+
+      {loadingVendorOrders ? (
+        <View style={styles.catalogStatusBox}>
+          <ActivityIndicator color="#9fe3d8" />
+          <Text style={styles.catalogMuted}>Cargando pedidos...</Text>
+        </View>
+      ) : null}
+
+      {!loadingVendorOrders && vendorOrders.length === 0 ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogMuted}>
+            No hay pedidos pendientes para este comercio.
+          </Text>
+        </View>
+      ) : null}
+
+      {!loadingVendorOrders
+        ? vendorOrders.map((order) => {
+            const canPrepare = order.status === "RECIBIDO";
+            const canDispatch = order.status === "EN_PREPARACION";
+            const isUpdating = updatingVendorOrderId === order.id;
+
+            return (
+              <View key={order.id} style={styles.catalogCard}>
+                <Text style={styles.catalogProductName}>
+                  {order.orderNumber}
+                </Text>
+
+                <Text style={styles.catalogProductDescription}>
+                  Estado: {getOrderStatusText(order.status, order.statusLabel)}
+                </Text>
+
+                <Text style={styles.catalogProductMeta}>
+                  Cliente: {order.contact?.name || "Sin nombre"}
+                </Text>
+
+                <Text style={styles.catalogProductMeta}>
+                  Direccion: {order.deliveryAddress}
+                </Text>
+
+                <Text style={styles.catalogProductPrice}>
+                  {formatPrice(
+                    order.totals?.total || 0,
+                    order.totals?.currency,
+                  )}
+                </Text>
+
+                {isUpdating ? (
+                  <ActivityIndicator color="#9fe3d8" />
+                ) : (
+                  <View style={styles.catalogCardActions}>
+                    {canPrepare ? (
+                      <Pressable
+                        style={styles.cartAddButton}
+                        onPress={() =>
+                          updateVendorOrder(order, "EN_PREPARACION")
+                        }
+                      >
+                        <Text style={styles.cartAddButtonText}>
+                          Preparar pedido
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {canDispatch ? (
+                      <Pressable
+                        style={styles.cartAddButton}
+                        onPress={() => updateVendorOrder(order, "DESPACHADO")}
+                      >
+                        <Text style={styles.cartAddButtonText}>
+                          Despachar pedido
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {!canPrepare && !canDispatch ? (
+                      <Text style={styles.catalogMuted}>
+                        Esperando repartidor.
+                      </Text>
+                    ) : null}
+                  </View>
+                )}
+              </View>
+            );
+          })
+        : null}
 
       <Pressable
         style={styles.primaryButton}
@@ -2530,7 +2695,10 @@ const VendorProductsScreen = ({ session, onBack }) => {
       {products.map((product) => (
         <View key={product.id} style={styles.catalogCard}>
           {product.imageUrl ? (
-            <Image source={{ uri: product.imageUrl }} style={styles.catalogImage} />
+            <Image
+              source={{ uri: product.imageUrl }}
+              style={styles.catalogImage}
+            />
           ) : (
             <View style={[styles.catalogImage, styles.catalogImageFallback]}>
               <Text style={styles.catalogMuted}>Sin imagen</Text>
@@ -2550,8 +2718,7 @@ const VendorProductsScreen = ({ session, onBack }) => {
             </View>
           </View>
           <Text style={styles.orderMeta}>
-            {product.category?.name || "Sin categoria"} - Stock:{" "}
-            {product.stock}
+            {product.category?.name || "Sin categoria"} - Stock: {product.stock}
           </Text>
           <Text style={styles.catalogProductPrice}>
             {formatPrice(product.price?.amount || 0, product.price?.currency)}
@@ -3212,7 +3379,11 @@ const DeliveryAvailableCard = ({ order, onPress }) => (
       </Text>
     </View>
     <Text style={styles.deliveryOriginLine}>
-      <MaterialCommunityIcons name="package-variant" size={12} color="#d7a06b" />{" "}
+      <MaterialCommunityIcons
+        name="package-variant"
+        size={12}
+        color="#d7a06b"
+      />{" "}
       {getDeliveryOriginLabel(order)}
     </Text>
     <Text style={styles.deliveryAddressLine}>
@@ -3220,7 +3391,9 @@ const DeliveryAvailableCard = ({ order, onPress }) => (
       {getDeliveryShortAddress(order)}
     </Text>
     <View style={styles.deliveryAvailableBottom}>
-      <Text style={styles.deliveryCardStrong}>{order.itemCount || 0} items</Text>
+      <Text style={styles.deliveryCardStrong}>
+        {order.itemCount || 0} items
+      </Text>
       <Text style={styles.deliveryCardPrice}>
         {formatPrice(order.totals?.total || 0, order.totals?.currency || "CLP")}
       </Text>
@@ -3287,7 +3460,9 @@ const DeliveryDetailScreen = ({
         </Text>
         <Text style={styles.deliveryDetailMuted}>
           <MaterialCommunityIcons name="phone" size={12} color="#ff4f7a" />{" "}
-          {order.contact?.phone || order.customer?.phone || "Telefono pendiente"}
+          {order.contact?.phone ||
+            order.customer?.phone ||
+            "Telefono pendiente"}
         </Text>
       </DeliveryDetailSection>
 
@@ -3313,7 +3488,10 @@ const DeliveryDetailScreen = ({
 
       <View style={styles.deliveryActionRow}>
         <Pressable
-          style={[styles.deliveryOutlineButton, assigning && styles.buttonDisabled]}
+          style={[
+            styles.deliveryOutlineButton,
+            assigning && styles.buttonDisabled,
+          ]}
           disabled={assigning}
           onPress={onAccept}
         >
@@ -3356,10 +3534,16 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => (
 
     <View style={styles.deliveryMapMock}>
       {Array.from({ length: 8 }).map((_, index) => (
-        <View key={`v-${index}`} style={[styles.deliveryMapLineV, { left: `${index * 14}%` }]} />
+        <View
+          key={`v-${index}`}
+          style={[styles.deliveryMapLineV, { left: `${index * 14}%` }]}
+        />
       ))}
       {Array.from({ length: 7 }).map((_, index) => (
-        <View key={`h-${index}`} style={[styles.deliveryMapLineH, { top: `${index * 16}%` }]} />
+        <View
+          key={`h-${index}`}
+          style={[styles.deliveryMapLineH, { top: `${index * 16}%` }]}
+        />
       ))}
       <View style={styles.deliveryRouteDash} />
       <View style={styles.deliveryRouteStart} />
@@ -3385,7 +3569,8 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => (
         </Text>
         <Text style={styles.deliveryRouteValue}>2.3 km</Text>
         <Text style={styles.deliveryRouteValue}>
-          {DELIVERY_ROUTE_POINTS[2].latitude}, {DELIVERY_ROUTE_POINTS[2].longitude}
+          {DELIVERY_ROUTE_POINTS[2].latitude},{" "}
+          {DELIVERY_ROUTE_POINTS[2].longitude}
         </Text>
       </View>
     </View>
@@ -3396,7 +3581,13 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => (
   </ScrollView>
 );
 
-const DeliveryConfirmVisualScreen = ({ order, onBack, onRoute }) => (
+const DeliveryConfirmVisualScreen = ({
+  order,
+  confirming,
+  onBack,
+  onRoute,
+  onConfirmDelivery,
+}) => (
   <ScrollView
     contentContainerStyle={[
       styles.deliveryScreenFrame,
@@ -3418,20 +3609,27 @@ const DeliveryConfirmVisualScreen = ({ order, onBack, onRoute }) => (
       <Text style={styles.deliverySectionLabel}>Validacion</Text>
       <Text style={styles.deliveryValidationLine}>OK Pedido asignado a ti</Text>
       <Text style={styles.deliveryValidationLine}>OK GPS ubicado en zona</Text>
-      <Text style={styles.deliveryValidationLine}>OK Cliente confirmo recepcion</Text>
-      <Text style={styles.deliveryValidationState}>Estado: Listo para confirmar</Text>
+      <Text style={styles.deliveryValidationLine}>
+        OK Cliente confirmo recepcion
+      </Text>
+      <Text style={styles.deliveryValidationState}>
+        Estado: Listo para confirmar
+      </Text>
     </View>
 
     <Pressable
-      style={styles.deliveryOutlineButtonWide}
-      onPress={() =>
-        Alert.alert(
-          "Vista visual",
-          "REP-05 queda solo visual por ahora; no se registra la entrega.",
-        )
-      }
+      style={[
+        styles.deliveryOutlineButtonWide,
+        confirming && styles.buttonDisabled,
+      ]}
+      disabled={confirming}
+      onPress={onConfirmDelivery}
     >
-      <Text style={styles.deliveryOutlineButtonText}>Confirmar entrega</Text>
+      {confirming ? (
+        <ActivityIndicator color="#9fe3d8" />
+      ) : (
+        <Text style={styles.deliveryOutlineButtonText}>Confirmar entrega</Text>
+      )}
     </Pressable>
 
     <Pressable style={styles.deliveryOutlineButtonWide} onPress={onRoute}>
@@ -3455,6 +3653,7 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
   const [errorMessage, setErrorMessage] = useState("");
   const [savingAvailability, setSavingAvailability] = useState(false);
   const [assigningOrderId, setAssigningOrderId] = useState(null);
+  const [confirmingDelivery, setConfirmingDelivery] = useState(false);
 
   const isDriverUser = session?.user?.role === "REPARTIDOR";
   const canTakeOrders = driver?.isAvailable && !activeOrder;
@@ -3571,7 +3770,7 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
       const nextOrder = data?.order || null;
       setActiveOrder(nextOrder);
       setSelectedOrder(nextOrder);
-      setDeliveryView("route");
+      setDeliveryView("list");
       setAvailableOrders((current) =>
         current.filter((order) => order.id !== orderId),
       );
@@ -3598,6 +3797,81 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
     if (!order) return;
     setSelectedOrder(order);
     setDeliveryView("route");
+  };
+
+  const markOrderOnWay = async (order = selectedOrder || activeOrder) => {
+    if (!session?.user?.id || !order?.id) return;
+
+    try {
+      const data = await callApi({
+        endpoint: `/deliveries/orders/${order.id}/status`,
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          userId: session.user.id,
+          status: "EN_CAMINO",
+        },
+      });
+
+      const updatedOrder = data?.order || { ...order, status: "EN_CAMINO" };
+
+      setActiveOrder(updatedOrder);
+      setSelectedOrder(updatedOrder);
+      setDeliveryView("route");
+    } catch (error) {
+      Alert.alert(
+        "Pedido",
+        error.message || "No se pudo marcar como en camino.",
+      );
+    }
+  };
+
+  const confirmDelivery = async (order = selectedOrder || activeOrder) => {
+    if (!session?.user?.id || !order?.id || confirmingDelivery) return;
+
+    Alert.alert(
+      "Confirmar entrega",
+      `¿Confirmas que entregaste el pedido ${order.orderNumber}?`,
+      [
+        { text: "Cancelar", style: "cancel" },
+        {
+          text: "Confirmar",
+          onPress: async () => {
+            setConfirmingDelivery(true);
+            setErrorMessage("");
+
+            try {
+              await callApi({
+                endpoint: `/deliveries/orders/${order.id}/deliver`,
+                method: "PATCH",
+                token: session?.accessToken,
+                body: {
+                  userId: session.user.id,
+                },
+              });
+
+              setActiveOrder(null);
+              setSelectedOrder(null);
+              setDeliveryView("list");
+
+              await loadDeliveryData();
+
+              Alert.alert(
+                "Entrega registrada",
+                "El pedido fue marcado como entregado correctamente.",
+              );
+            } catch (error) {
+              Alert.alert(
+                "Entrega",
+                error.message || "No se pudo confirmar la entrega.",
+              );
+            } finally {
+              setConfirmingDelivery(false);
+            }
+          },
+        },
+      ],
+    );
   };
 
   if (!isDriverUser) {
@@ -3654,8 +3928,10 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
     return (
       <DeliveryConfirmVisualScreen
         order={confirmOrder}
+        confirming={confirmingDelivery}
         onBack={() => setDeliveryView("list")}
         onRoute={() => setDeliveryView("route")}
+        onConfirmDelivery={() => confirmDelivery(confirmOrder)}
       />
     );
   }
@@ -3697,17 +3973,38 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
       </View>
 
       {activeOrder ? (
-        <Pressable
-          style={styles.deliveryActiveCard}
-          onPress={() => openRoute(activeOrder)}
-        >
-          <Text style={styles.deliverySectionTitle}>Pedido activo</Text>
-          <Text style={styles.deliveryOrderCode}>{activeOrder.orderNumber}</Text>
-          <Text style={styles.deliveryAddressLine}>
-            {getDeliveryShortAddress(activeOrder)}
-          </Text>
-          <Text style={styles.deliveryCardStrong}>Ver ruta visual</Text>
-        </Pressable>
+        <View style={styles.deliveryActiveCard}>
+          <Pressable onPress={() => openRoute(activeOrder)}>
+            <Text style={styles.deliverySectionTitle}>Pedido activo</Text>
+            <Text style={styles.deliveryOrderCode}>
+              {activeOrder.orderNumber}
+            </Text>
+            <Text style={styles.deliveryAddressLine}>
+              {getDeliveryShortAddress(activeOrder)}
+            </Text>
+            <Text style={styles.deliveryCardStrong}>Ver ruta visual</Text>
+          </Pressable>
+
+          {activeOrder?.status === "DESPACHADO" && (
+            <Pressable
+              style={styles.deliveryOutlineButtonWide}
+              onPress={() => markOrderOnWay(activeOrder)}
+            >
+              <Text style={styles.deliveryOutlineButtonText}>En camino</Text>
+            </Pressable>
+          )}
+
+          {activeOrder?.status === "EN_CAMINO" && (
+            <Pressable
+              style={styles.deliveryOutlineButtonWide}
+              onPress={() => setDeliveryView("confirm")}
+            >
+              <Text style={styles.deliveryOutlineButtonText}>
+                Confirmar entrega
+              </Text>
+            </Pressable>
+          )}
+        </View>
       ) : null}
 
       <Text style={styles.deliveryListTitle}>Pedidos disponibles</Text>
@@ -3748,9 +4045,7 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
             size={38}
             color="#9fe3d8"
           />
-          <Text style={styles.catalogMuted}>
-            No hay pedidos disponibles.
-          </Text>
+          <Text style={styles.catalogMuted}>No hay pedidos disponibles.</Text>
         </View>
       ) : null}
 

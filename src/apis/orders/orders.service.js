@@ -106,30 +106,6 @@ const ANTOFAGASTA_ROUTE = [
     latitude: -23.654521,
     longitude: -70.401832,
   },
-  {
-    seconds: 45,
-    progress: 62,
-    status: "EN_CAMINO",
-    sector: "Av. Argentina",
-    latitude: -23.662543,
-    longitude: -70.404804,
-  },
-  {
-    seconds: 60,
-    progress: 82,
-    status: "EN_CAMINO",
-    sector: "Balneario Municipal",
-    latitude: -23.674992,
-    longitude: -70.410433,
-  },
-  {
-    seconds: 75,
-    progress: 100,
-    status: "ENTREGADO",
-    sector: "Destino de entrega",
-    latitude: -23.681248,
-    longitude: -70.414457,
-  },
 ];
 
 const PAYMENT_METHOD_LABELS = {
@@ -413,6 +389,96 @@ const assertProductCanBeOrdered = ({ product, quantity }) => {
   }
 };
 
+const assertVendorUser = async (tx, userId) => {
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    include: {
+      vendorProfile: true,
+    },
+  });
+
+  if (!user) {
+    throw new HttpError(404, "Usuario no encontrado.", "USER_NOT_FOUND");
+  }
+
+  if (user.role !== "VENDEDOR") {
+    throw new HttpError(
+      403,
+      "Solo los usuarios vendedores pueden gestionar pedidos.",
+      "VENDOR_ROLE_REQUIRED",
+    );
+  }
+
+  if (user.accountStatus === "SUSPENDED") {
+    throw new HttpError(
+      403,
+      "Tu cuenta esta suspendida y no puede gestionar pedidos.",
+      "ACCOUNT_SUSPENDED",
+    );
+  }
+
+  if (!user.vendorProfile) {
+    throw new HttpError(
+      404,
+      "Primero debes tener un comercio registrado para gestionar pedidos.",
+      "VENDOR_PROFILE_REQUIRED",
+    );
+  }
+
+  return user;
+};
+
+const getVendorProductIds = async ({ tx = prisma, userId }) => {
+  const products = await tx.product.findMany({
+    where: {
+      vendor: {
+        ownerUserId: userId,
+      },
+    },
+    select: {
+      id: true,
+    },
+  });
+
+  return products.map((product) => product.id);
+};
+
+const findVendorOrder = async ({ tx = prisma, userId, orderId }) => {
+  const productIds = await getVendorProductIds({ tx, userId });
+
+  if (productIds.length === 0) {
+    throw new HttpError(
+      404,
+      "No tienes productos asociados a este comercio.",
+      "VENDOR_PRODUCTS_NOT_FOUND",
+    );
+  }
+
+  const order = await tx.order.findFirst({
+    where: {
+      id: orderId,
+      items: {
+        some: {
+          productId: {
+            in: productIds,
+          },
+        },
+      },
+    },
+    include: orderInclude,
+  });
+
+  if (!order) {
+    throw new HttpError(
+      404,
+      "Pedido no encontrado para este comercio.",
+      "VENDOR_ORDER_NOT_FOUND",
+    );
+  }
+
+  return order;
+};
+
 export const createOrder = async ({
   userId,
   deliveryAddress,
@@ -547,7 +613,7 @@ export const createOrder = async ({
         currency: currency || DEFAULT_CURRENCY,
         estimatedDeliveryMinutes,
         estimatedDeliveryAt,
-        trackingAvailable: true,
+        trackingAvailable: false,
         driverLatitude: ANTOFAGASTA_ROUTE[0].latitude,
         driverLongitude: ANTOFAGASTA_ROUTE[0].longitude,
         driverSector: ANTOFAGASTA_ROUTE[0].sector,
@@ -579,11 +645,14 @@ export const createOrder = async ({
       message: `Tu pedido ${created.orderNumber} fue confirmado correctamente.`,
     });
   } catch (error) {
-    console.error("[orders] No se pudo crear la notificacion de confirmacion.", {
-      orderId: created.id,
-      userId,
-      message: error.message,
-    });
+    console.error(
+      "[orders] No se pudo crear la notificacion de confirmacion.",
+      {
+        orderId: created.id,
+        userId,
+        message: error.message,
+      },
+    );
 
     notificationDelivery = {
       created: false,
@@ -606,89 +675,9 @@ export const createOrder = async ({
 };
 
 const refreshOrderTracking = async (order) => {
-  const currentStatus = normalizeOrderStatus(order.status);
-
-  if (currentStatus === "CANCELADO" || currentStatus === "ENTREGADO") {
-    return order;
-  }
-
-  const trackingPoint = getSimulatedTrackingPoint(order);
-
-  if (!trackingPoint) {
-    return order;
-  }
-
-  const nextStatus = trackingPoint.status;
-  const statusChanged = nextStatus !== currentStatus;
-  const locationChanged =
-    order.driverLatitude !== trackingPoint.latitude ||
-    order.driverLongitude !== trackingPoint.longitude ||
-    order.driverSector !== trackingPoint.sector;
-
-  if (!statusChanged && !locationChanged) {
-    return order;
-  }
-
-  const historyAlreadyExists = order.statusHistory.some(
-    (entry) => normalizeOrderStatus(entry.status) === nextStatus,
-  );
-
-  const updatedOrder = await prisma.order.update({
-    where: { id: order.id },
-    data: {
-      status: nextStatus,
-      driverLatitude: trackingPoint.latitude,
-      driverLongitude: trackingPoint.longitude,
-      driverSector: trackingPoint.sector,
-      driverUpdatedAt: new Date(),
-      statusHistory:
-        statusChanged && !historyAlreadyExists
-          ? {
-              create: {
-                status: nextStatus,
-                message: `${getOrderStep(nextStatus)?.label || nextStatus}: ${trackingPoint.sector}.`,
-              },
-            }
-          : undefined,
-    },
-    include: orderInclude,
-  });
-
-  const notificationByStatus = {
-    EN_PREPARACION: {
-      type: "ORDER_STATUS_CHANGED",
-      title: "Pedido en preparación",
-      message: `Tu pedido ${updatedOrder.orderNumber} está siendo preparado.`,
-    },
-    DESPACHADO: {
-      type: "ORDER_STATUS_CHANGED",
-      title: "Pedido despachado",
-      message: `Tu pedido ${updatedOrder.orderNumber} fue despachado.`,
-    },
-    EN_CAMINO: {
-      type: "ORDER_STATUS_CHANGED",
-      title: "Pedido en camino",
-      message: `Tu pedido ${updatedOrder.orderNumber} va en camino.`,
-    },
-    ENTREGADO: {
-      type: "ORDER_DELIVERED",
-      title: "Pedido entregado",
-      message: `Tu pedido ${updatedOrder.orderNumber} fue entregado correctamente.`,
-    },
-  };
-
-  const notification = notificationByStatus[nextStatus];
-
-  if (statusChanged && !historyAlreadyExists && notification) {
-    await createNotification({
-      userId: updatedOrder.userId,
-      orderId: updatedOrder.id,
-      ...notification,
-    });
-  }
-
-  return updatedOrder;
+  return order;
 };
+
 export const listOrders = async ({ userId }) => {
   const orders = await prisma.order.findMany({
     where: { userId },
@@ -697,6 +686,7 @@ export const listOrders = async ({ userId }) => {
       createdAt: "desc",
     },
   });
+
   const refreshedOrders = await Promise.all(orders.map(refreshOrderTracking));
 
   return {
@@ -704,7 +694,6 @@ export const listOrders = async ({ userId }) => {
     orders: refreshedOrders.map(toOrderSummary),
   };
 };
-
 export const getOrderDetail = async ({ userId, orderId }) => {
   const order = await prisma.order.findFirst({
     where: {
@@ -779,6 +768,13 @@ export const updateOrderStatus = async ({
     nextStatus: status,
   });
 
+  if (nextStatus === "EN_CAMINO" || nextStatus === "ENTREGADO") {
+    throw new HttpError(
+      409,
+      "El estado EN_CAMINO y la entrega deben ser gestionados por el repartidor desde el modulo de entregas.",
+      "DELIVERY_FLOW_REQUIRED",
+    );
+  }
   const updatedOrder = await prisma.order.update({
     where: { id: order.id },
     data: {
@@ -837,6 +833,125 @@ export const updateOrderStatus = async ({
 
   return {
     message: "Estado del pedido actualizado correctamente.",
+    order: toOrderDetail(updatedOrder),
+  };
+};
+
+export const listVendorOrders = async ({ userId }) => {
+  const user = await assertVendorUser(prisma, userId);
+  const productIds = await getVendorProductIds({ userId });
+
+  if (productIds.length === 0) {
+    return {
+      total: 0,
+      vendor: user.vendorProfile,
+      orders: [],
+    };
+  }
+
+  const orders = await prisma.order.findMany({
+    where: {
+      items: {
+        some: {
+          productId: {
+            in: productIds,
+          },
+        },
+      },
+      status: {
+        in: ["RECIBIDO", "EN_PREPARACION", "DESPACHADO"],
+      },
+    },
+    include: orderInclude,
+    orderBy: {
+      createdAt: "desc",
+    },
+  });
+
+  return {
+    total: orders.length,
+    vendor: {
+      id: user.vendorProfile.id,
+      name: user.vendorProfile.name,
+      slug: user.vendorProfile.slug,
+      city: user.vendorProfile.city,
+      isActive: user.vendorProfile.isActive,
+    },
+    orders: orders.map(toOrderSummary),
+  };
+};
+
+export const updateVendorOrderStatus = async ({
+  userId,
+  orderId,
+  status,
+  message,
+}) => {
+  const updatedOrder = await prisma.$transaction(async (tx) => {
+    await assertVendorUser(tx, userId);
+
+    const order = await findVendorOrder({
+      tx,
+      userId,
+      orderId,
+    });
+
+    const nextStatus = assertValidStatusTransition({
+      currentStatus: order.status,
+      nextStatus: status,
+    });
+
+    if (nextStatus === "EN_CAMINO" || nextStatus === "ENTREGADO") {
+      throw new HttpError(
+        409,
+        "EN_CAMINO y ENTREGADO deben ser gestionados por el repartidor.",
+        "DELIVERY_FLOW_REQUIRED",
+      );
+    }
+
+    return tx.order.update({
+      where: { id: order.id },
+      data: {
+        status: nextStatus,
+        trackingAvailable: order.trackingAvailable,
+        statusHistory: {
+          create: {
+            status: nextStatus,
+            message:
+              message ||
+              `${getOrderStatusLabel(nextStatus)}: actualizado por el vendedor.`,
+          },
+        },
+      },
+      include: orderInclude,
+    });
+  });
+
+  const notificationByStatus = {
+    EN_PREPARACION: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido en preparacion",
+      message: `Tu pedido ${updatedOrder.orderNumber} esta siendo preparado.`,
+    },
+    DESPACHADO: {
+      type: "ORDER_STATUS_CHANGED",
+      title: "Pedido despachado",
+      message: `Tu pedido ${updatedOrder.orderNumber} fue despachado.`,
+    },
+  };
+
+  const notification = notificationByStatus[updatedOrder.status];
+
+  if (notification) {
+    await createNotification({
+      userId: updatedOrder.userId,
+      orderId: updatedOrder.id,
+      ...notification,
+    });
+  }
+
+  return {
+    message: "Estado del pedido actualizado correctamente por el vendedor.",
     order: toOrderDetail(updatedOrder),
   };
 };
