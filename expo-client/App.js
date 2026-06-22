@@ -2,6 +2,9 @@ import * as ImagePicker from "expo-image-picker";
 import { StatusBar } from "expo-status-bar";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as Location from "expo-location";
+import MapView, { Marker, Polyline } from "react-native-maps";
+import { io } from "socket.io-client";
 import {
   Alert,
   Pressable,
@@ -84,6 +87,73 @@ const resolveApiBaseUrl = () => {
 };
 
 const API_BASE_URL = resolveApiBaseUrl();
+
+const SOCKET_BASE_URL = API_BASE_URL.replace(/\/api\/v1$/, "");
+const LOCATION_SEND_INTERVAL_MS = 4000;
+
+const fetchStreetRoute = async ({
+  driverLatitude,
+  driverLongitude,
+  destinationLatitude,
+  destinationLongitude,
+}) => {
+  if (
+    typeof driverLatitude !== "number" ||
+    typeof driverLongitude !== "number" ||
+    typeof destinationLatitude !== "number" ||
+    typeof destinationLongitude !== "number"
+  ) {
+    return [];
+  }
+
+  const url =
+    `https://router.project-osrm.org/route/v1/driving/` +
+    `${driverLongitude},${driverLatitude};${destinationLongitude},${destinationLatitude}` +
+    `?overview=full&geometries=geojson`;
+
+  const response = await fetch(url);
+  const data = await response.json();
+
+  const coordinates = data?.routes?.[0]?.geometry?.coordinates || [];
+
+  return coordinates.map(([longitude, latitude]) => ({
+    latitude,
+    longitude,
+  }));
+};
+
+const geocodeDeliveryAddress = async (deliveryAddress) => {
+  const cleanAddress = String(deliveryAddress || "").trim();
+
+  if (!cleanAddress) {
+    return {
+      destinationLatitude: null,
+      destinationLongitude: null,
+      destinationSector: null,
+    };
+  }
+
+  const normalizedAddress = cleanAddress.toLowerCase().includes("antofagasta")
+    ? cleanAddress
+    : `${cleanAddress}, Antofagasta, Chile`;
+
+  const results = await Location.geocodeAsync(normalizedAddress);
+
+  if (!results || results.length === 0) {
+    throw createAppError(
+      "No se pudo encontrar la direccion ingresada. Escribe una direccion mas completa, por ejemplo: Porvenir 7335, Antofagasta.",
+      "ADDRESS_GEOCODING_FAILED",
+    );
+  }
+
+  const firstResult = results[0];
+
+  return {
+    destinationLatitude: firstResult.latitude,
+    destinationLongitude: firstResult.longitude,
+    destinationSector: normalizedAddress,
+  };
+};
 
 const createAppError = (message, code) => {
   const error = new Error(message);
@@ -3515,71 +3585,194 @@ const DeliveryDetailScreen = ({
   );
 };
 
-const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => (
-  <ScrollView
-    contentContainerStyle={[
-      styles.deliveryScreenFrame,
-      styles.scrollContentSafeBottom,
-    ]}
-  >
-    <Pressable style={styles.deliveryBackLink} onPress={onBack}>
-      <Text style={styles.deliveryBackText}>{"<"} Volver</Text>
-    </Pressable>
+const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => {
+  const driverLatitude = order.liveTracking?.latitude;
+  const driverLongitude = order.liveTracking?.longitude;
+  const destinationLatitude = order.liveTracking?.destinationLatitude;
+  const destinationLongitude = order.liveTracking?.destinationLongitude;
 
-    <View style={styles.deliveryRouteBadge}>
-      <Text style={styles.deliveryRouteBadgeText}>
-        EN CAMINO -&gt; {order.orderNumber}
-      </Text>
-    </View>
+  const hasDriverLocation =
+    typeof driverLatitude === "number" && typeof driverLongitude === "number";
 
-    <View style={styles.deliveryMapMock}>
-      {Array.from({ length: 8 }).map((_, index) => (
-        <View
-          key={`v-${index}`}
-          style={[styles.deliveryMapLineV, { left: `${index * 14}%` }]}
-        />
-      ))}
-      {Array.from({ length: 7 }).map((_, index) => (
-        <View
-          key={`h-${index}`}
-          style={[styles.deliveryMapLineH, { top: `${index * 16}%` }]}
-        />
-      ))}
-      <View style={styles.deliveryRouteDash} />
-      <View style={styles.deliveryRouteStart} />
-      <View style={styles.deliveryRouteEnd} />
-      <View style={styles.deliveryRouteEta}>
-        <Text style={styles.deliveryRouteEtaText}>8 min - 2.3 km</Text>
-      </View>
-    </View>
+  const hasDestinationLocation =
+    typeof destinationLatitude === "number" &&
+    typeof destinationLongitude === "number";
+  const [streetRoute, setStreetRoute] = useState([]);
 
-    <View style={styles.deliveryRouteInfo}>
-      <View>
-        <Text style={styles.deliveryRouteLabel}>Destino:</Text>
-        <Text style={styles.deliveryRouteLabel}>Cliente:</Text>
-        <Text style={styles.deliveryRouteLabel}>Distancia:</Text>
-        <Text style={styles.deliveryRouteLabel}>Ubicacion GPS:</Text>
-      </View>
-      <View style={styles.deliveryRouteValues}>
-        <Text style={styles.deliveryRouteValue}>
-          {getDeliveryShortAddress(order)}
+  useEffect(() => {
+    let mounted = true;
+
+    const loadRoute = async () => {
+      if (!hasDriverLocation || !hasDestinationLocation) {
+        setStreetRoute([]);
+        return;
+      }
+
+      try {
+        const route = await fetchStreetRoute({
+          driverLatitude,
+          driverLongitude,
+          destinationLatitude,
+          destinationLongitude,
+        });
+
+        if (mounted) {
+          setStreetRoute(route);
+        }
+      } catch (_error) {
+        if (mounted) {
+          setStreetRoute([]);
+        }
+      }
+    };
+
+    loadRoute();
+
+    return () => {
+      mounted = false;
+    };
+  }, [
+    driverLatitude,
+    driverLongitude,
+    destinationLatitude,
+    destinationLongitude,
+    hasDriverLocation,
+    hasDestinationLocation,
+  ]);
+
+  const mapRegion =
+    hasDriverLocation && hasDestinationLocation
+      ? {
+          latitude: (driverLatitude + destinationLatitude) / 2,
+          longitude: (driverLongitude + destinationLongitude) / 2,
+          latitudeDelta: Math.max(
+            Math.abs(driverLatitude - destinationLatitude) * 2.5,
+            0.02,
+          ),
+          longitudeDelta: Math.max(
+            Math.abs(driverLongitude - destinationLongitude) * 2.5,
+            0.02,
+          ),
+        }
+      : {
+          latitude: driverLatitude || destinationLatitude || -23.650927,
+          longitude: driverLongitude || destinationLongitude || -70.397502,
+          latitudeDelta: 0.04,
+          longitudeDelta: 0.04,
+        };
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.deliveryScreenFrame,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <Pressable style={styles.deliveryBackLink} onPress={onBack}>
+        <Text style={styles.deliveryBackText}>{"<"} Volver</Text>
+      </Pressable>
+
+      <View style={styles.deliveryRouteBadge}>
+        <Text style={styles.deliveryRouteBadgeText}>
+          EN CAMINO -&gt; {order.orderNumber}
         </Text>
-        <Text style={styles.deliveryRouteValue}>
-          {order.contact?.name || order.customer?.name || "Cliente"}
-        </Text>
-        <Text style={styles.deliveryRouteValue}>2.3 km</Text>
-        <Text style={styles.deliveryRouteValue}>
-          {DELIVERY_ROUTE_POINTS[2].latitude},{" "}
-          {DELIVERY_ROUTE_POINTS[2].longitude}
-        </Text>
       </View>
-    </View>
 
-    <Pressable style={styles.deliveryOutlineButtonWide} onPress={onConfirm}>
-      <Text style={styles.deliveryOutlineButtonText}>Confirmar entrega</Text>
-    </Pressable>
-  </ScrollView>
-);
+      <View style={styles.deliveryRealMapBox}>
+        <MapView style={styles.deliveryRealMap} region={mapRegion}>
+          {hasDriverLocation ? (
+            <Marker
+              coordinate={{
+                latitude: driverLatitude,
+                longitude: driverLongitude,
+              }}
+              title="Repartidor"
+              description="Ubicacion actual"
+            />
+          ) : null}
+
+          {hasDestinationLocation ? (
+            <Marker
+              coordinate={{
+                latitude: destinationLatitude,
+                longitude: destinationLongitude,
+              }}
+              title="Destino"
+              description={
+                order.liveTracking?.destinationSector || order.deliveryAddress
+              }
+            />
+          ) : null}
+
+          {hasDriverLocation && hasDestinationLocation ? (
+            <Polyline
+              coordinates={
+                streetRoute.length > 0
+                  ? streetRoute
+                  : [
+                      {
+                        latitude: driverLatitude,
+                        longitude: driverLongitude,
+                      },
+                      {
+                        latitude: destinationLatitude,
+                        longitude: destinationLongitude,
+                      },
+                    ]
+              }
+              strokeWidth={4}
+              strokeColor="#00d9d9"
+            />
+          ) : null}
+        </MapView>
+
+        <View style={styles.deliveryRouteEta}>
+          <Text style={styles.deliveryRouteEtaText}>
+            {order.liveTracking?.etaText ||
+              order.liveTracking?.distanceText ||
+              "Ruta en seguimiento"}
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.deliveryRouteInfo}>
+        <View>
+          <Text style={styles.deliveryRouteLabel}>Destino:</Text>
+          <Text style={styles.deliveryRouteLabel}>Cliente:</Text>
+          <Text style={styles.deliveryRouteLabel}>Distancia:</Text>
+          <Text style={styles.deliveryRouteLabel}>Ubicacion GPS:</Text>
+        </View>
+
+        <View style={styles.deliveryRouteValues}>
+          <Text style={styles.deliveryRouteValue}>
+            {getDeliveryShortAddress(order)}
+          </Text>
+
+          <Text style={styles.deliveryRouteValue}>
+            {order.contact?.name || order.customer?.name || "Cliente"}
+          </Text>
+
+          <Text style={styles.deliveryRouteValue}>
+            {order.liveTracking?.distanceText ||
+              (typeof order.liveTracking?.distanceKm === "number"
+                ? `${order.liveTracking.distanceKm.toFixed(1)} km`
+                : "Calculando...")}
+          </Text>
+
+          <Text style={styles.deliveryRouteValue}>
+            {hasDriverLocation
+              ? `${driverLatitude.toFixed(6)}, ${driverLongitude.toFixed(6)}`
+              : "Esperando GPS..."}
+          </Text>
+        </View>
+      </View>
+
+      <Pressable style={styles.deliveryOutlineButtonWide} onPress={onConfirm}>
+        <Text style={styles.deliveryOutlineButtonText}>Confirmar entrega</Text>
+      </Pressable>
+    </ScrollView>
+  );
+};
 
 const DeliveryConfirmVisualScreen = ({
   order,
@@ -3655,12 +3848,150 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
   const [assigningOrderId, setAssigningOrderId] = useState(null);
   const [confirmingDelivery, setConfirmingDelivery] = useState(false);
 
+  const deliverySocketRef = useRef(null);
+  const locationIntervalRef = useRef(null);
+  const [gpsMessage, setGpsMessage] = useState("");
+
   const isDriverUser = session?.user?.role === "REPARTIDOR";
   const canTakeOrders = driver?.isAvailable && !activeOrder;
   const earningsToday = historyOrders.reduce(
     (total, order) => total + Number(order.totals?.deliveryFee || 0),
     0,
   );
+
+  const stopLocationStreaming = () => {
+    if (locationIntervalRef.current) {
+      clearInterval(locationIntervalRef.current);
+      locationIntervalRef.current = null;
+    }
+
+    if (deliverySocketRef.current) {
+      deliverySocketRef.current.disconnect();
+      deliverySocketRef.current = null;
+    }
+
+    setGpsMessage("");
+  };
+
+  const connectDeliverySocket = (orderId) => {
+    if (!orderId) return null;
+
+    if (deliverySocketRef.current?.connected) {
+      deliverySocketRef.current.emit("order:join", { orderId });
+      return deliverySocketRef.current;
+    }
+
+    const socket = io(SOCKET_BASE_URL, {
+      transports: ["websocket"],
+      reconnection: true,
+      reconnectionAttempts: 5,
+      reconnectionDelay: 1000,
+    });
+
+    socket.on("connect", () => {
+      socket.emit("order:join", { orderId });
+    });
+
+    socket.on("connect_error", () => {
+      setGpsMessage("No se pudo conectar al seguimiento en tiempo real.");
+    });
+
+    socket.on("disconnect", () => {
+      setGpsMessage("Seguimiento desconectado. Intentando reconectar...");
+    });
+
+    deliverySocketRef.current = socket;
+
+    return socket;
+  };
+
+  const sendCurrentDriverLocation = async (order) => {
+    if (!session?.user?.id || !order?.id) return;
+
+    if (order.status !== "EN_CAMINO") {
+      return;
+    }
+
+    try {
+      const permissionResult =
+        await Location.requestForegroundPermissionsAsync();
+
+      if (permissionResult.status !== "granted") {
+        setGpsMessage("Permiso de ubicacion denegado.");
+        return;
+      }
+
+      const position = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
+
+      const latitude = Number(position?.coords?.latitude);
+      const longitude = Number(position?.coords?.longitude);
+
+      if (
+        !Number.isFinite(latitude) ||
+        !Number.isFinite(longitude) ||
+        latitude < -90 ||
+        latitude > 90 ||
+        longitude < -180 ||
+        longitude > 180
+      ) {
+        setGpsMessage("GPS invalido. No se envio ubicacion.");
+        return;
+      }
+
+      const payload = {
+        userId: session.user.id,
+        orderId: order.id,
+        latitude,
+        longitude,
+        sector: "Ubicacion GPS actual",
+      };
+
+      const socket = connectDeliverySocket(order.id);
+
+      if (socket?.connected) {
+        socket.emit("driver:location:update", payload, (response) => {
+          if (!response?.ok) {
+            setGpsMessage(
+              response?.error?.message || "No se pudo enviar ubicacion.",
+            );
+            return;
+          }
+
+          setGpsMessage("Ubicacion enviada correctamente.");
+        });
+
+        return;
+      }
+
+      await callApi({
+        endpoint: `/deliveries/orders/${order.id}/location`,
+        method: "PATCH",
+        token: session?.accessToken,
+        body: payload,
+      });
+
+      setGpsMessage("Ubicacion enviada correctamente.");
+    } catch (error) {
+      setGpsMessage(
+        error.message || "No se pudo obtener la ubicacion GPS actual.",
+      );
+    }
+  };
+
+  const startLocationStreaming = async (order) => {
+    if (!order?.id || order.status !== "EN_CAMINO") return;
+
+    stopLocationStreaming();
+    connectDeliverySocket(order.id);
+
+    await sendCurrentDriverLocation(order);
+
+    locationIntervalRef.current = setInterval(() => {
+      sendCurrentDriverLocation(order);
+    }, LOCATION_SEND_INTERVAL_MS);
+  };
 
   const loadDeliveryData = async () => {
     if (!session?.user?.id || !isDriverUser) return;
@@ -3720,6 +4051,28 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
 
     return () => clearInterval(intervalId);
   }, [isDriverUser, deliveryView, session?.user?.id]);
+
+  useEffect(() => {
+    const currentOrder = activeOrder || selectedOrder;
+
+    if (!isDriverUser || !currentOrder || currentOrder.status !== "EN_CAMINO") {
+      stopLocationStreaming();
+      return undefined;
+    }
+
+    startLocationStreaming(currentOrder);
+
+    return () => {
+      stopLocationStreaming();
+    };
+  }, [
+    isDriverUser,
+    activeOrder?.id,
+    activeOrder?.status,
+    selectedOrder?.id,
+    selectedOrder?.status,
+    session?.user?.id,
+  ]);
 
   const updateAvailability = async (nextValue) => {
     if (!session?.user?.id || savingAvailability) return;
@@ -3849,7 +4202,7 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
                   userId: session.user.id,
                 },
               });
-
+              stopLocationStreaming();
               setActiveOrder(null);
               setSelectedOrder(null);
               setDeliveryView("list");
@@ -3943,6 +4296,12 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
         styles.scrollContentSafeBottom,
       ]}
     >
+      {gpsMessage ? (
+        <View style={styles.catalogStatusBox}>
+          <Text style={styles.catalogMuted}>{gpsMessage}</Text>
+        </View>
+      ) : null}
+
       <View style={styles.deliveryProfileCard}>
         <View>
           <Text style={styles.deliveryDriverName}>
@@ -4294,6 +4653,72 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
 
     return () => clearInterval(intervalId);
   }, [orderId, session?.user?.id]);
+
+  useEffect(() => {
+    if (!orderId) return undefined;
+
+    const socket = io(SOCKET_BASE_URL, {
+      transports: ["websocket"],
+      reconnection: true,
+    });
+
+    socket.on("connect", () => {
+      socket.emit("order:join", { orderId });
+    });
+
+    socket.on("driver:location", (payload) => {
+      if (payload?.orderId !== orderId) return;
+
+      setOrder((currentOrder) => {
+        if (!currentOrder) return currentOrder;
+
+        return {
+          ...currentOrder,
+          liveTracking: payload.location,
+        };
+      });
+    });
+
+    socket.on("order:status", (payload) => {
+      if (payload?.orderId !== orderId) return;
+
+      setOrder((currentOrder) => {
+        if (!currentOrder) return currentOrder;
+
+        return {
+          ...currentOrder,
+          ...(payload.order || {}),
+          status:
+            payload.status || payload.order?.status || currentOrder.status,
+          statusLabel: payload.order?.statusLabel || currentOrder.statusLabel,
+          liveTracking:
+            payload.order?.liveTracking || currentOrder.liveTracking,
+        };
+      });
+    });
+
+    socket.on("tracking:stopped", (payload) => {
+      if (payload?.orderId !== orderId) return;
+
+      setOrder((currentOrder) => {
+        if (!currentOrder) return currentOrder;
+
+        return {
+          ...currentOrder,
+          liveTracking: {
+            ...currentOrder.liveTracking,
+            available: false,
+            message: "Seguimiento finalizado.",
+          },
+        };
+      });
+    });
+
+    return () => {
+      socket.emit("order:leave", { orderId });
+      socket.disconnect();
+    };
+  }, [orderId]);
 
   return (
     <ScrollView
@@ -5513,6 +5938,8 @@ export default function App() {
       );
     }
 
+    const destination = await geocodeDeliveryAddress(deliveryAddress);
+
     const data = await callApi({
       endpoint: "/orders",
       method: "POST",
@@ -5520,6 +5947,9 @@ export default function App() {
       body: {
         userId: session.user.id,
         deliveryAddress,
+        destinationLatitude: destination.destinationLatitude,
+        destinationLongitude: destination.destinationLongitude,
+        destinationSector: destination.destinationSector,
         paymentMethod,
         contactName: contactName || null,
         contactPhone: contactPhone || null,
@@ -5746,6 +6176,23 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  deliveryRealMapBox: {
+    width: "100%",
+    height: 260,
+    borderRadius: 24,
+    overflow: "hidden",
+    marginTop: 16,
+    marginBottom: 20,
+    borderWidth: 1,
+    borderColor: "rgba(144, 255, 249, 0.25)",
+    backgroundColor: "#102b3a",
+  },
+
+  deliveryRealMap: {
+    width: "100%",
+    height: "100%",
+  },
+
   favoriteButton: {
     position: "absolute",
     top: 14,

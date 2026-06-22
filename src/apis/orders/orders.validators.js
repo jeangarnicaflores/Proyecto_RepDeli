@@ -58,6 +58,24 @@ const asPositiveInt = (value, fieldName, errorCode) => {
   return numeric;
 };
 
+const asOptionalCoordinate = ({ value, fieldName, errorCode, min, max }) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+
+  const numeric = Number(value);
+
+  if (!Number.isFinite(numeric) || numeric < min || numeric > max) {
+    throw new HttpError(
+      400,
+      `${fieldName} debe ser una coordenada valida.`,
+      errorCode,
+    );
+  }
+
+  return numeric;
+};
+
 const normalizePaymentMethod = (value) => {
   const paymentMethod = asRequiredText(
     value,
@@ -146,6 +164,30 @@ export const validateCreateOrderPayload = (body) => {
     max: 180,
     required: true,
   });
+  const destinationLatitude = asOptionalCoordinate({
+    value: body?.destinationLatitude,
+    fieldName: "La latitud del destino",
+    errorCode: "INVALID_DESTINATION_LATITUDE",
+    min: -90,
+    max: 90,
+  });
+
+  const destinationLongitude = asOptionalCoordinate({
+    value: body?.destinationLongitude,
+    fieldName: "La longitud del destino",
+    errorCode: "INVALID_DESTINATION_LONGITUDE",
+    min: -180,
+    max: 180,
+  });
+
+  const destinationSector = asBoundedText({
+    value: body?.destinationSector,
+    fieldName: "El sector del destino",
+    errorCode: "INVALID_DESTINATION_SECTOR",
+    min: 2,
+    max: 120,
+  });
+
   const paymentMethod = normalizePaymentMethod(body?.paymentMethod);
   const contactName = asBoundedText({
     value: body?.contactName,
@@ -174,6 +216,9 @@ export const validateCreateOrderPayload = (body) => {
   return {
     userId,
     deliveryAddress,
+    destinationLatitude,
+    destinationLongitude,
+    destinationSector,
     paymentMethod,
     contactName,
     contactPhone,

@@ -175,6 +175,9 @@ model Order {
   userId                   String
   status                   String    @default("RECIBIDO")
   deliveryAddress          String
+  destinationLatitude      Float?
+  destinationLongitude     Float?
+  destinationSector        String?
   paymentMethod            String
   contactName              String?
   contactPhone             String?

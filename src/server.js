@@ -5,20 +5,25 @@ import morgan from "morgan";
 import apiRouter from "./apis/index.js";
 import prisma from "./connections/prisma.js";
 import { notFoundHandler, errorHandler } from "./middlewares/error-handler.js";
+import { initRealtime } from "./realtime/socket.js";
 
 export default class Server {
   constructor() {
     this.app = express();
     this.server = http.createServer(this.app);
 
+    initRealtime(this.server);
+
     this.routes();
   }
+
   listen() {
     const port = Number(process.env.PORT) || 3001;
 
     this.server.listen(port, async () => {
       await prisma.$connect();
       console.log(`API lista para Expo en http://localhost:${port}`);
+      console.log(`Socket.IO listo en http://localhost:${port}`);
     });
   }
 

@@ -1,3 +1,8 @@
+import {
+  emitOrderLocation,
+  emitOrderStatus,
+  emitTrackingStopped,
+} from "../../realtime/socket.js";
 import prisma from "../../connections/prisma.js";
 import HttpError from "../../utils/http-error.js";
 import { createNotification } from "../notifications/notifications.service.js";
@@ -6,6 +11,39 @@ const ACTIVE_DELIVERY_STATUSES = new Set(["DESPACHADO", "EN_CAMINO"]);
 const CLOSED_DELIVERY_STATUSES = new Set(["ENTREGADO", "CANCELADO"]);
 const AVAILABLE_DELIVERY_STATUSES = ["RECIBIDO", "DESPACHADO"];
 const DEFAULT_CURRENCY = "CLP";
+
+const toRadians = (value) => (value * Math.PI) / 180;
+
+const calculateDistanceKm = ({
+  fromLatitude,
+  fromLongitude,
+  toLatitude,
+  toLongitude,
+}) => {
+  if (
+    typeof fromLatitude !== "number" ||
+    typeof fromLongitude !== "number" ||
+    typeof toLatitude !== "number" ||
+    typeof toLongitude !== "number"
+  ) {
+    return null;
+  }
+
+  const earthRadiusKm = 6371;
+  const deltaLatitude = toRadians(toLatitude - fromLatitude);
+  const deltaLongitude = toRadians(toLongitude - fromLongitude);
+
+  const lat1 = toRadians(fromLatitude);
+  const lat2 = toRadians(toLatitude);
+
+  const a =
+    Math.sin(deltaLatitude / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLongitude / 2) ** 2;
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return earthRadiusKm * c;
+};
 
 const PAYMENT_METHOD_LABELS = {
   EFECTIVO: "Efectivo",
@@ -73,58 +111,90 @@ const toDeliveryItem = (item) => ({
   currency: item.currency || DEFAULT_CURRENCY,
 });
 
-const toDeliveryOrder = (order) => ({
-  id: order.id,
-  orderNumber: order.orderNumber,
-  status: order.status,
-  statusLabel: getOrderStatusLabel(order.status),
-  deliveryAddress: order.deliveryAddress,
-  paymentMethod: order.paymentMethod,
-  paymentMethodLabel:
-    PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod,
-  contact: {
-    name: order.contactName,
-    phone: order.contactPhone,
-    email: order.contactEmail,
-  },
-  notes: order.notes,
-  totals: {
-    subtotal: order.subtotal,
-    deliveryFee: order.deliveryFee,
-    total: order.total,
-    currency: order.currency || DEFAULT_CURRENCY,
-  },
-  itemCount: order.items.reduce((total, item) => total + item.quantity, 0),
-  distinctProductCount: order.items.length,
-  items: order.items.map(toDeliveryItem),
-  customer: order.user,
-  driver: order.driver,
-  assignedAt: order.assignedAt,
-  estimatedDeliveryMinutes: order.estimatedDeliveryMinutes,
-  estimatedDeliveryAt: order.estimatedDeliveryAt,
-  confirmedAt: order.confirmedAt,
-  createdAt: order.createdAt,
-  updatedAt: order.updatedAt,
-  liveTracking: {
-    available:
-      order.trackingAvailable !== false && isActiveDeliveryStatus(order.status),
-    city: "Antofagasta",
-    sector: order.driverSector || "Ultimo estado disponible",
-    latitude: order.driverLatitude,
-    longitude: order.driverLongitude,
-    updatedAt: order.driverUpdatedAt,
-    message: order.driverUpdatedAt
-      ? `Repartidor en ${order.driverSector || "ruta de entrega"}.`
-      : "Aun no hay ubicacion del repartidor.",
-  },
-  statusHistory: order.statusHistory.map((entry) => ({
-    id: entry.id,
-    status: entry.status,
-    statusLabel: getOrderStatusLabel(entry.status),
-    message: entry.message,
-    createdAt: entry.createdAt,
-  })),
-});
+const toDeliveryOrder = (order) => {
+  const hasDriverLocation =
+    typeof order.driverLatitude === "number" &&
+    typeof order.driverLongitude === "number";
+
+  const hasDestinationLocation =
+    typeof order.destinationLatitude === "number" &&
+    typeof order.destinationLongitude === "number";
+
+  const distanceKm =
+    hasDriverLocation && hasDestinationLocation
+      ? calculateDistanceKm({
+          fromLatitude: order.driverLatitude,
+          fromLongitude: order.driverLongitude,
+          toLatitude: order.destinationLatitude,
+          toLongitude: order.destinationLongitude,
+        })
+      : null;
+
+  return {
+    id: order.id,
+    orderNumber: order.orderNumber,
+    status: order.status,
+    statusLabel: getOrderStatusLabel(order.status),
+    deliveryAddress: order.deliveryAddress,
+    paymentMethod: order.paymentMethod,
+    paymentMethodLabel:
+      PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod,
+    contact: {
+      name: order.contactName,
+      phone: order.contactPhone,
+      email: order.contactEmail,
+    },
+    notes: order.notes,
+    totals: {
+      subtotal: order.subtotal,
+      deliveryFee: order.deliveryFee,
+      total: order.total,
+      currency: order.currency || DEFAULT_CURRENCY,
+    },
+    itemCount: order.items.reduce((total, item) => total + item.quantity, 0),
+    distinctProductCount: order.items.length,
+    items: order.items.map(toDeliveryItem),
+    customer: order.user,
+    driver: order.driver,
+    assignedAt: order.assignedAt,
+    estimatedDeliveryMinutes: order.estimatedDeliveryMinutes,
+    estimatedDeliveryAt: order.estimatedDeliveryAt,
+    confirmedAt: order.confirmedAt,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+    liveTracking: {
+      available:
+        order.trackingAvailable !== false &&
+        isActiveDeliveryStatus(order.status) &&
+        hasDriverLocation,
+      city: "Antofagasta",
+      sector: order.driverSector || "Ultimo estado disponible",
+      latitude: order.driverLatitude,
+      longitude: order.driverLongitude,
+      destinationLatitude: order.destinationLatitude,
+      destinationLongitude: order.destinationLongitude,
+      destinationSector: order.destinationSector,
+      distanceKm,
+      distanceText:
+        typeof distanceKm === "number" ? `${distanceKm.toFixed(1)} km` : null,
+      etaText:
+        typeof distanceKm === "number"
+          ? `${Math.max(3, Math.ceil(distanceKm * 4))} min - ${distanceKm.toFixed(1)} km`
+          : null,
+      updatedAt: order.driverUpdatedAt,
+      message: order.driverUpdatedAt
+        ? `Repartidor en ${order.driverSector || "ruta de entrega"}.`
+        : "Aun no hay ubicacion del repartidor.",
+    },
+    statusHistory: order.statusHistory.map((entry) => ({
+      id: entry.id,
+      status: entry.status,
+      statusLabel: getOrderStatusLabel(entry.status),
+      message: entry.message,
+      createdAt: entry.createdAt,
+    })),
+  };
+};
 
 const toDriverProfile = (profile) => ({
   id: profile.id,
@@ -450,11 +520,19 @@ export const updateDeliveryLocation = async ({
     });
   });
 
+  const deliveryOrder = toDeliveryOrder(order);
+
+  emitOrderLocation({
+    orderId: order.id,
+    location: deliveryOrder.liveTracking,
+  });
+
   return {
     message: "Ubicacion actualizada correctamente.",
-    order: toDeliveryOrder(order),
+    order: deliveryOrder,
   };
 };
+
 export const markDeliveryOrderOnWay = async ({ userId, orderId }) => {
   const order = await prisma.$transaction(async (tx) => {
     await assertDriverUser(tx, userId);
@@ -508,9 +586,17 @@ export const markDeliveryOrderOnWay = async ({ userId, orderId }) => {
     message: `El pedido ${order.orderNumber} ya inició la ruta de entrega.`,
   });
 
+  const deliveryOrder = toDeliveryOrder(order);
+
+  emitOrderStatus({
+    orderId: order.id,
+    status: "EN_CAMINO",
+    order: deliveryOrder,
+  });
+
   return {
     message: "Pedido marcado como en camino correctamente.",
-    order: toDeliveryOrder(order),
+    order: deliveryOrder,
   };
 };
 
@@ -579,10 +665,22 @@ export const confirmDeliveryOrder = async ({ userId, orderId }) => {
     title: "Pedido entregado",
     message: `El pedido ${result.order.orderNumber} fue entregado correctamente.`,
   });
+  const deliveryOrder = toDeliveryOrder(result.order);
+
+  emitOrderStatus({
+    orderId: result.order.id,
+    status: "ENTREGADO",
+    order: deliveryOrder,
+  });
+
+  emitTrackingStopped({
+    orderId: result.order.id,
+    reason: "ENTREGADO",
+  });
 
   return {
     message: "Entrega confirmada correctamente.",
-    order: toDeliveryOrder(result.order),
+    order: deliveryOrder,
     driver: toDriverProfile(result.profile),
   };
 };

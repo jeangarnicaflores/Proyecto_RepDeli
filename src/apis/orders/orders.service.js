@@ -108,6 +108,39 @@ const ANTOFAGASTA_ROUTE = [
   },
 ];
 
+const toRadians = (value) => (value * Math.PI) / 180;
+
+const calculateDistanceKm = ({
+  fromLatitude,
+  fromLongitude,
+  toLatitude,
+  toLongitude,
+}) => {
+  if (
+    typeof fromLatitude !== "number" ||
+    typeof fromLongitude !== "number" ||
+    typeof toLatitude !== "number" ||
+    typeof toLongitude !== "number"
+  ) {
+    return null;
+  }
+
+  const earthRadiusKm = 6371;
+  const deltaLatitude = toRadians(toLatitude - fromLatitude);
+  const deltaLongitude = toRadians(toLongitude - fromLongitude);
+
+  const lat1 = toRadians(fromLatitude);
+  const lat2 = toRadians(toLatitude);
+
+  const a =
+    Math.sin(deltaLatitude / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLongitude / 2) ** 2;
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return earthRadiusKm * c;
+};
+
 const PAYMENT_METHOD_LABELS = {
   EFECTIVO: "Efectivo",
   TARJETA: "Tarjeta",
@@ -199,29 +232,24 @@ const getOrderStatusLabel = (status) => {
 const getOrderStep = (status) =>
   ORDER_STEPS.find((step) => step.status === normalizeOrderStatus(status));
 
-const getSimulatedTrackingPoint = (order) => {
-  if (order.trackingAvailable === false) {
-    return null;
-  }
-
-  const elapsedSeconds = Math.max(
-    Math.floor((Date.now() - order.confirmedAt.getTime()) / 1000),
-    0,
-  );
-
-  return ANTOFAGASTA_ROUTE.reduce((selected, point) => {
-    if (elapsedSeconds >= point.seconds) {
-      return point;
-    }
-
-    return selected;
-  }, ANTOFAGASTA_ROUTE[0]);
-};
-
 const buildLiveTracking = (order) => {
   const hasLocation =
     typeof order.driverLatitude === "number" &&
     typeof order.driverLongitude === "number";
+
+  const hasDestination =
+    typeof order.destinationLatitude === "number" &&
+    typeof order.destinationLongitude === "number";
+
+  const distanceKm =
+    hasLocation && hasDestination
+      ? calculateDistanceKm({
+          fromLatitude: order.driverLatitude,
+          fromLongitude: order.driverLongitude,
+          toLatitude: order.destinationLatitude,
+          toLongitude: order.destinationLongitude,
+        })
+      : null;
 
   return {
     available: order.trackingAvailable !== false && hasLocation,
@@ -230,11 +258,23 @@ const buildLiveTracking = (order) => {
     sector: order.driverSector || "Ultimo estado disponible",
     latitude: order.driverLatitude,
     longitude: order.driverLongitude,
+    destinationLatitude: order.destinationLatitude,
+    destinationLongitude: order.destinationLongitude,
+    destinationSector: order.destinationSector,
+    distanceKm,
+    distanceText:
+      typeof distanceKm === "number" ? `${distanceKm.toFixed(1)} km` : null,
+    etaText:
+      typeof distanceKm === "number"
+        ? `${Math.max(3, Math.ceil(distanceKm * 4))} min - ${distanceKm.toFixed(1)} km`
+        : null,
     updatedAt: order.driverUpdatedAt,
     routeProgress:
-      ANTOFAGASTA_ROUTE.find((point) => point.sector === order.driverSector)
-        ?.progress ||
-      (normalizeOrderStatus(order.status) === "ENTREGADO" ? 100 : 0),
+      normalizeOrderStatus(order.status) === "ENTREGADO"
+        ? 100
+        : typeof distanceKm === "number"
+          ? Math.max(10, Math.min(95, Math.round(100 - distanceKm * 20)))
+          : 0,
     message:
       order.trackingAvailable === false
         ? "Seguimiento en tiempo real no disponible. Mostrando ultimo estado valido."
@@ -482,6 +522,9 @@ const findVendorOrder = async ({ tx = prisma, userId, orderId }) => {
 export const createOrder = async ({
   userId,
   deliveryAddress,
+  destinationLatitude = null,
+  destinationLongitude = null,
+  destinationSector = null,
   paymentMethod,
   contactName,
   contactPhone,
@@ -602,6 +645,9 @@ export const createOrder = async ({
         userId,
         status: "RECIBIDO",
         deliveryAddress,
+        destinationLatitude,
+        destinationLongitude,
+        destinationSector: destinationSector || deliveryAddress,
         paymentMethod,
         contactName: contactName || user.name,
         contactPhone: contactPhone || user.phone,

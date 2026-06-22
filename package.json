@@ -25,9 +25,12 @@
     "cloudinary": "^2.10.0",
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",
+    "expo-location": "^56.0.18",
     "express": "^5.2.1",
     "morgan": "^1.10.1",
-    "nodemailer": "^8.0.11"
+    "nodemailer": "^8.0.11",
+    "socket.io": "^4.8.3",
+    "socket.io-client": "^4.8.3"
   },
   "devDependencies": {
     "nodemon": "^3.1.14",

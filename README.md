@@ -46,8 +46,17 @@ Ahora puedes ejecutar backend + Expo en una sola terminal con un solo comando.
 ```bash
 # en la raiz del repo
 npm install
+npm install socket.io
 npm run prisma:sync
 npm run db:seed
+```
+
+```bash
+# en expo-client/
+cd expo-client
+npx expo install expo-location
+npx expo install react-native-maps
+npm install socket.io-client
 ```
 
 `prisma:sync` ejecuta `prisma:push` + `prisma:generate`.
@@ -215,7 +224,9 @@ Validaciones principales:
 
 ## Seguimiento en tiempo real (PED-02)
 
-El seguimiento usa modo `ANTOFAGASTA_SIMULADO`: una ruta controlada dentro de Antofagasta, sin depender de Google Maps ni API keys externas.
+El seguimiento utiliza ubicación GPS real del repartidor cuando el pedido está en estado `EN_CAMINO`.
+
+El frontend envía la ubicación del repartidor al backend cada 4 segundos mediante Socket.IO. El backend guarda la última ubicación válida y la retransmite al cliente conectado al pedido.
 
 Etapas visibles:
 
@@ -224,17 +235,23 @@ Etapas visibles:
 - `DESPACHADO`: pedido despachado.
 - `EN_CAMINO`: repartidor en camino.
 - `ENTREGADO`: pedido entregado.
+- `CANCELADO`: pedido cancelado.
 
-El frontend consulta `GET /orders/:orderId/tracking?userId=<USER_ID>` cada 5 segundos desde el detalle del pedido. La respuesta incluye:
+La app muestra:
 
-- estado actual y etiqueta visible.
-- historial de estados.
-- sector actual del repartidor.
-- coordenadas simuladas en Antofagasta.
-- progreso de ruta.
-- ultima actualizacion.
+- estado actual y etiqueta visible;
+- historial de estados;
+- mapa real con `react-native-maps`;
+- marcador del repartidor;
+- marcador del destino;
+- ruta visual entre ambos puntos;
+- distancia estimada y coordenadas GPS;
+- ultima ubicacion valida del repartidor.
 
-Si no hay ubicacion disponible, la app muestra el ultimo estado valido y un mensaje claro.
+Para dibujar la ruta por calles se consulta OSRM desde el frontend:
+
+````text
+https://router.project-osrm.org/route/v1/driving/
 
 ## Correos automaticos
 
@@ -259,7 +276,7 @@ Body esperado:
   "userId": "USER_ID",
   "imageDataUri": "data:image/jpeg;base64,..."
 }
-```
+````
 
 En productos puedes enviar `productId` en lugar de `userId`. La respuesta entrega `imageUrl`, que es la URL segura que se debe guardar en `photoUrl` o `imageUrl`.
 
