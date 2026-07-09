@@ -22,7 +22,7 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 
-const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3000";
+const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
 const CONFIGURED_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
 const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 10000);
 const IS_EXPO_GO = Constants.appOwnership === "expo";
@@ -155,8 +155,42 @@ const geocodeDeliveryAddress = async (deliveryAddress) => {
   };
 };
 
+const MESSAGE_REPLACEMENTS = [
+  [/\u00c3\u0192\u00c2\u00a1/g, "a"],
+  [/\u00c3\u0192\u00c2\u00a9/g, "e"],
+  [/\u00c3\u0192\u00c2\u00ad/g, "i"],
+  [/\u00c3\u0192\u00c2\u00b3/g, "o"],
+  [/\u00c3\u0192\u00c2\u00ba/g, "u"],
+  [/\u00c3\u0192\u00c2\u00b1/g, "n"],
+  [/\u00c3\u00a1/g, "a"],
+  [/\u00c3\u00a9/g, "e"],
+  [/\u00c3\u00ad/g, "i"],
+  [/\u00c3\u00b3/g, "o"],
+  [/\u00c3\u00ba/g, "u"],
+  [/\u00c3\u00b1/g, "n"],
+  [/\u00c2\u00bf|\u00bf/g, ""],
+  [/\u00c2\u00a1|\u00a1/g, ""],
+];
+
+const cleanDisplayMessage = (message, fallback = "Ocurrio un error.") => {
+  let text = String(message || fallback);
+
+  for (const [pattern, replacement] of MESSAGE_REPLACEMENTS) {
+    text = text.replace(pattern, replacement);
+  }
+
+  text = text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\x09\x0a\x0d\x20-\x7e]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  return text || fallback;
+};
+
 const createAppError = (message, code) => {
-  const error = new Error(message);
+  const error = new Error(cleanDisplayMessage(message));
 
   if (code) {
     error.code = code;
@@ -216,9 +250,9 @@ const callApi = async ({ endpoint, method = "POST", body, token }) => {
       error?.name === "AbortError"
     ) {
       throw createAppError(
-        `Error 408: Request Timeout Ã¢â‚¬â€ El servidor no respondiÃƒÂ³ dentro del tiempo lÃƒÂ­mite (${
+        `El servidor no respondio en ${
           API_TIMEOUT_MS / 1000
-        }s). Verifica tu conexiÃƒÂ³n o intenta mÃƒÂ¡s tarde.`,
+        }s. Verifica que la API este iniciada en ${API_BASE_URL} y que el telefono este en la misma red.`,
         "NETWORK_TIMEOUT",
       );
     }
@@ -585,7 +619,10 @@ const RegisterScreen = ({ onBack, onRegistered }) => {
       );
       onRegistered(email);
     } catch (error) {
-      Alert.alert("Error en registro", error.message);
+      Alert.alert(
+        "Error en registro",
+        cleanDisplayMessage(error.message, "No se pudo completar el registro."),
+      );
     } finally {
       setSaving(false);
     }
@@ -680,8 +717,8 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
     } catch (error) {
       const loginErrorMessage =
         error?.code === "INVALID_CREDENTIALS"
-          ? "FallÃƒÂ³ el acceso. Verificar nuevamente el nombre de usuario y la contraseÃƒÂ±a e intentar de nuevo."
-          : error.message;
+          ? "Fallo el acceso. Verifica nuevamente el correo y la contrasena e intenta de nuevo."
+          : cleanDisplayMessage(error.message, "No se pudo iniciar sesion.");
 
       Alert.alert("Error al iniciar sesion", loginErrorMessage);
     } finally {
@@ -4184,7 +4221,7 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
 
     Alert.alert(
       "Confirmar entrega",
-      `¿Confirmas que entregaste el pedido ${order.orderNumber}?`,
+      `Confirmas que entregaste el pedido ${order.orderNumber}?`,
       [
         { text: "Cancelar", style: "cancel" },
         {
@@ -4594,14 +4631,14 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
 
     Alert.alert(
       "Cancelar pedido",
-      "Ã‚Â¿Seguro que deseas cancelar este pedido? Esta acciÃƒÂ³n quedarÃƒÂ¡ registrada en el historial.",
+      "Seguro que deseas cancelar este pedido? Esta accion quedara registrada en el historial.",
       [
         {
           text: "No",
           style: "cancel",
         },
         {
-          text: "SÃƒÂ­, cancelar",
+          text: "Si, cancelar",
           style: "destructive",
           onPress: async () => {
             setCancelling(true);
@@ -4616,7 +4653,7 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
                 body: {
                   status: "CANCELADO",
                   message:
-                    "Pedido cancelado por el usuario desde la aplicaciÃƒÂ³n.",
+                    "Pedido cancelado por el usuario desde la aplicacion.",
                 },
               });
 

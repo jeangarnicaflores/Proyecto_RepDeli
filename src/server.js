@@ -19,11 +19,12 @@ export default class Server {
 
   listen() {
     const port = Number(process.env.PORT) || 3001;
+    const host = process.env.HOST || "0.0.0.0";
 
-    this.server.listen(port, async () => {
+    this.server.listen(port, host, async () => {
       await prisma.$connect();
-      console.log(`API lista para Expo en http://localhost:${port}`);
-      console.log(`Socket.IO listo en http://localhost:${port}`);
+      console.log(`API lista para Expo en http://${host}:${port}`);
+      console.log(`Socket.IO listo en http://${host}:${port}`);
     });
   }
 

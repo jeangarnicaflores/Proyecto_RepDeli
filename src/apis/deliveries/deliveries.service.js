@@ -570,7 +570,7 @@ export const markDeliveryOrderOnWay = async ({ userId, orderId }) => {
         statusHistory: {
           create: {
             status: "EN_CAMINO",
-            message: "El repartidor inició la ruta de entrega.",
+            message: "El repartidor inicio la ruta de entrega.",
           },
         },
       },
@@ -583,7 +583,7 @@ export const markDeliveryOrderOnWay = async ({ userId, orderId }) => {
     orderId: order.id,
     type: "ORDER_STATUS_CHANGED",
     title: "Tu pedido va en camino",
-    message: `El pedido ${order.orderNumber} ya inició la ruta de entrega.`,
+    message: `El pedido ${order.orderNumber} ya inicio la ruta de entrega.`,
   });
 
   const deliveryOrder = toDeliveryOrder(order);

@@ -7,7 +7,7 @@
   "type": "module",
   "main": "app.js",
   "scripts": {
-    "predev": "npm run prisma:sync",
+    "predev": "npm run dev:stop && npm run prisma:sync",
     "dev": "node ./scripts/dev.mjs",
     "dev:stop": "node ./scripts/stop-dev.mjs",
     "dev:api": "nodemon ./src/app.js",

@@ -12,7 +12,7 @@ const TRACKING_MODE = "ANTOFAGASTA_SIMULADO";
 const ORDER_STATES = {
   PENDIENTE: {
     label: "Pendiente",
-    description: "El pedido fue creado y está pendiente de confirmación.",
+    description: "El pedido fue creado y esta pendiente de confirmacion.",
   },
   RECIBIDO: {
     label: "Pedido recibido",
@@ -842,8 +842,8 @@ export const updateOrderStatus = async ({
   const notificationByStatus = {
     EN_PREPARACION: {
       type: "ORDER_STATUS_CHANGED",
-      title: "Pedido en preparación",
-      message: `Tu pedido ${updatedOrder.orderNumber} está siendo preparado.`,
+      title: "Pedido en preparacion",
+      message: `Tu pedido ${updatedOrder.orderNumber} esta siendo preparado.`,
     },
     DESPACHADO: {
       type: "ORDER_STATUS_CHANGED",

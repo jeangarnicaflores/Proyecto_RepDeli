@@ -6,7 +6,8 @@ dotenv.config();
 const API_PORT = Number(
   process.env.PORT || process.env.EXPO_PUBLIC_API_PORT || 3001,
 );
-const DEV_PORTS = [API_PORT];
+const EXPO_PORTS = [8081, 8082];
+const DEV_PORTS = [...new Set([API_PORT, ...EXPO_PORTS])];
 
 const toListeningPidsByPort = (netstatOutput, ports) => {
   const wanted = new Set(ports.map(String));
