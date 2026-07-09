@@ -4,6 +4,8 @@ const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_REGEX = /^\+?[0-9]{8,15}$/;
 const PASSWORD_REGEX =
   /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z\d]).{8,15}$/;
+const PASSWORD_POLICY_MESSAGE =
+  "La contrasena debe tener entre 8 y 15 caracteres, incluyendo mayuscula, minuscula, numero y simbolo.";
 
 const asOptionalString = (value) => {
   if (typeof value !== "string") return null;
@@ -103,7 +105,7 @@ export const validateEmailRegistrationPayload = (body) => {
   if (!PASSWORD_REGEX.test(password)) {
     throw new HttpError(
       400,
-      "La contrasena debe tener entre 8 y 15 caracteres, incluyendo mayuscula, minuscula, numero y simbolo.",
+      PASSWORD_POLICY_MESSAGE,
       "INVALID_PASSWORD_POLICY",
     );
   }
@@ -275,6 +277,14 @@ export const validateChangePasswordPayload = (body) => {
       400,
       "La nueva contrasena debe ser diferente.",
       "SAME_PASSWORD",
+    );
+  }
+
+  if (!PASSWORD_REGEX.test(newPassword)) {
+    throw new HttpError(
+      400,
+      PASSWORD_POLICY_MESSAGE,
+      "INVALID_PASSWORD_POLICY",
     );
   }
 

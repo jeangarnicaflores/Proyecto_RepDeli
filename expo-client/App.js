@@ -377,6 +377,17 @@ const normalizeCartProduct = (product) => ({
 const getCartItemCount = (items) =>
   items.reduce((total, item) => total + item.quantity, 0);
 
+const getPasswordPolicy = (password = "") => ({
+  length: password.length >= 8 && password.length <= 15,
+  lowercase: /[a-z]/.test(password),
+  uppercase: /[A-Z]/.test(password),
+  number: /\d/.test(password),
+  symbol: /[^A-Za-z\d]/.test(password),
+});
+
+const isPasswordPolicyValid = (policy) =>
+  Object.values(policy).every(Boolean);
+
 const TextField = ({
   label,
   value,
@@ -812,6 +823,223 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
           <Text style={styles.linkText}>Recuperar contrasena</Text>
         )}
       </Pressable>
+    </ScrollView>
+  );
+};
+
+const PasswordRule = ({ valid, children }) => (
+  <View style={styles.passwordRuleRow}>
+    <MaterialCommunityIcons
+      name={valid ? "check" : "close"}
+      size={15}
+      color={valid ? "#00d9d9" : "#6f8798"}
+    />
+    <Text
+      style={[
+        styles.passwordRuleText,
+        valid ? styles.passwordRuleTextOk : styles.passwordRuleTextPending,
+      ]}
+    >
+      {children}
+    </Text>
+  </View>
+);
+
+const ForcePasswordChangeScreen = ({ session, onPasswordChanged }) => {
+  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const passwordPolicy = useMemo(
+    () => getPasswordPolicy(newPassword),
+    [newPassword],
+  );
+  const policyIsValid = isPasswordPolicyValid(passwordPolicy);
+  const passwordScore = Object.values(passwordPolicy).filter(Boolean).length;
+  const passwordsMatch =
+    newPassword.length > 0 && confirmPassword.length > 0 &&
+    newPassword === confirmPassword;
+  const passwordIsDifferent =
+    temporaryPassword.length > 0 && newPassword.length > 0 &&
+    temporaryPassword !== newPassword;
+  const canSubmit = Boolean(
+    temporaryPassword.trim() &&
+      newPassword.trim() &&
+      confirmPassword.trim() &&
+      policyIsValid &&
+      passwordsMatch &&
+      passwordIsDifferent &&
+      !saving,
+  );
+
+  const onSubmit = async () => {
+    if (!temporaryPassword.trim()) {
+      Alert.alert("Contrasena temporal", "Ingresa la contrasena temporal.");
+      return;
+    }
+
+    if (!policyIsValid) {
+      Alert.alert(
+        "Nueva contrasena",
+        "Debe tener entre 8 y 15 caracteres, con minuscula, mayuscula, numero y simbolo.",
+      );
+      return;
+    }
+
+    if (!passwordsMatch) {
+      Alert.alert(
+        "Confirmar contrasena",
+        "La confirmacion no coincide con la nueva contrasena.",
+      );
+      return;
+    }
+
+    if (!passwordIsDifferent) {
+      Alert.alert(
+        "Nueva contrasena",
+        "La nueva contrasena debe ser diferente a la temporal.",
+      );
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      const data = await callApi({
+        endpoint: "/auth/change-password",
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          email: session?.user?.email,
+          currentPassword: temporaryPassword,
+          newPassword,
+        },
+      });
+
+      onPasswordChanged({
+        ...session,
+        user: {
+          ...session?.user,
+          ...(data?.user || {}),
+          mustChangePassword: false,
+        },
+      });
+    } catch (error) {
+      Alert.alert(
+        "No se pudo actualizar",
+        cleanDisplayMessage(
+          error.message,
+          "No se pudo cambiar la contrasena. Revisa los datos e intenta nuevamente.",
+        ),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ScrollView
+      contentContainerStyle={[
+        styles.forcePasswordContainer,
+        styles.scrollContentSafeBottom,
+      ]}
+    >
+      <View style={styles.forcePasswordPanel}>
+        <View style={styles.forcePasswordTitleRow}>
+          <MaterialCommunityIcons name="lock-outline" size={18} color="#00d9d9" />
+          <Text style={styles.forcePasswordTitle}>
+            Actualiza tu contrasena
+          </Text>
+        </View>
+        <Text style={styles.forcePasswordSubtitle}>
+          Por seguridad, debes reemplazar tu contrasena temporal antes de
+          continuar.
+        </Text>
+
+        <TextField
+          label="Contrasena temporal"
+          value={temporaryPassword}
+          onChangeText={setTemporaryPassword}
+          placeholder="********"
+          secureTextEntry
+          allowToggleVisibility
+        />
+
+        <TextField
+          label="Nueva contrasena"
+          value={newPassword}
+          onChangeText={setNewPassword}
+          placeholder="********"
+          secureTextEntry
+          allowToggleVisibility
+        />
+
+        <View style={styles.passwordStrengthBar}>
+          {[0, 1, 2, 3, 4].map((item) => (
+            <View
+              key={item}
+              style={[
+                styles.passwordStrengthSegment,
+                passwordScore > item && styles.passwordStrengthSegmentOk,
+              ]}
+            />
+          ))}
+        </View>
+
+        <TextField
+          label="Confirmar nueva contrasena"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          placeholder="********"
+          secureTextEntry
+          allowToggleVisibility
+        />
+
+        <View style={styles.passwordRulesBox}>
+          <PasswordRule valid={passwordPolicy.length}>
+            Entre 8 y 15 caracteres
+          </PasswordRule>
+          <PasswordRule valid={passwordPolicy.lowercase}>
+            Al menos 1 minuscula
+          </PasswordRule>
+          <PasswordRule valid={passwordPolicy.uppercase}>
+            Al menos 1 mayuscula
+          </PasswordRule>
+          <PasswordRule valid={passwordPolicy.number}>
+            Al menos 1 numero
+          </PasswordRule>
+          <PasswordRule valid={passwordPolicy.symbol}>
+            Al menos 1 simbolo
+          </PasswordRule>
+          <PasswordRule valid={passwordsMatch}>
+            Las contrasenas coinciden
+          </PasswordRule>
+          <PasswordRule valid={passwordIsDifferent}>
+            Diferente a la temporal
+          </PasswordRule>
+        </View>
+
+        <Pressable
+          onPress={onSubmit}
+          disabled={!canSubmit}
+          style={[
+            styles.primaryButton,
+            styles.forcePasswordSaveButton,
+            !canSubmit && styles.buttonDisabled,
+          ]}
+        >
+          {saving ? (
+            <ActivityIndicator color="#0b1f29" />
+          ) : (
+            <Text style={styles.primaryButtonText}>Guardar y continuar</Text>
+          )}
+        </Pressable>
+
+        <Text style={styles.forcePasswordFooter}>
+          No podras cerrar esta pantalla sin completar el cambio
+        </Text>
+      </View>
     </ScrollView>
   );
 };
@@ -6085,7 +6313,14 @@ export default function App() {
 
   const onLoggedIn = (nextSession) => {
     setSession(nextSession);
-    setScreen("dashboard");
+    setScreen(
+      nextSession?.user?.mustChangePassword ? "forcePasswordChange" : "dashboard",
+    );
+  };
+
+  const onForcedPasswordChanged = (nextSession) => {
+    setSession(nextSession);
+    setScreen("profile");
   };
 
   const onLogout = async () => {
@@ -6114,6 +6349,13 @@ export default function App() {
       <View style={styles.backgroundTop} />
       <View style={styles.backgroundBottom} />
 
+      {session?.user?.mustChangePassword ? (
+        <ForcePasswordChangeScreen
+          session={session}
+          onPasswordChanged={onForcedPasswordChanged}
+        />
+      ) : (
+        <>
       {screen === "home" ? (
         <HomeScreen onGoLogin={goLogin} onGoRegister={goRegister} />
       ) : null}
@@ -6260,6 +6502,8 @@ export default function App() {
           onBack={goOrders}
         />
       ) : null}
+        </>
+      )}
 
       <StatusBar style="light" />
     </SafeAreaView>
@@ -6391,6 +6635,82 @@ const styles = StyleSheet.create({
   },
   scrollContentSafeBottom: {
     paddingBottom: Platform.OS === "android" ? 110 : 44,
+  },
+  forcePasswordContainer: {
+    flexGrow: 1,
+    paddingHorizontal: 18,
+    paddingTop: 20,
+    paddingBottom: 34,
+    justifyContent: "center",
+  },
+  forcePasswordPanel: {
+    borderWidth: 1,
+    borderColor: "#243f52",
+    backgroundColor: "#0b2132",
+    borderRadius: 18,
+    paddingHorizontal: 18,
+    paddingVertical: 20,
+  },
+  forcePasswordTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 4,
+  },
+  forcePasswordTitle: {
+    color: "#f9fbfd",
+    fontSize: 18,
+    fontWeight: "900",
+  },
+  forcePasswordSubtitle: {
+    color: "#8fd6ff",
+    fontSize: 12,
+    lineHeight: 18,
+    marginBottom: 14,
+  },
+  passwordStrengthBar: {
+    flexDirection: "row",
+    gap: 4,
+    marginTop: -2,
+    marginBottom: 10,
+  },
+  passwordStrengthSegment: {
+    flex: 1,
+    height: 3,
+    borderRadius: 999,
+    backgroundColor: "#31536a",
+  },
+  passwordStrengthSegmentOk: {
+    backgroundColor: "#00d9d9",
+  },
+  passwordRulesBox: {
+    gap: 5,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  passwordRuleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  passwordRuleText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  passwordRuleTextOk: {
+    color: "#90fff9",
+  },
+  passwordRuleTextPending: {
+    color: "#6f8798",
+  },
+  forcePasswordSaveButton: {
+    marginTop: 10,
+    marginBottom: 10,
+  },
+  forcePasswordFooter: {
+    color: "#5e7c91",
+    fontSize: 11,
+    textAlign: "center",
   },
   formTitle: {
     color: "#f9fbfd",

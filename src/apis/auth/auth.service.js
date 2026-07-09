@@ -29,6 +29,7 @@ const asPublicUser = (user) => ({
   phone: user.phone,
   role: user.role,
   accountStatus: user.accountStatus,
+  mustChangePassword: Boolean(user.mustChangePassword),
   emailVerifiedAt: user.emailVerifiedAt,
   alias: user.alias,
   photoUrl: user.photoUrl,
@@ -221,6 +222,7 @@ export const registerWithEmail = async ({
         role,
         accountStatus: "PENDING_VERIFICATION",
         passwordHash,
+        mustChangePassword: false,
       },
     });
 
@@ -434,6 +436,7 @@ export const registerWithOAuth = async ({
         role,
         accountStatus: "ACTIVE",
         emailVerifiedAt: email ? new Date() : null,
+        mustChangePassword: false,
       },
     });
 
@@ -561,6 +564,7 @@ export const recoverPassword = async ({ email }) => {
     where: { id: user.id },
     data: {
       passwordHash,
+      mustChangePassword: true,
       failedLoginAttempts: 0,
       lockedUntil: null,
     },
@@ -577,6 +581,7 @@ export const recoverPassword = async ({ email }) => {
       where: { id: user.id },
       data: {
         passwordHash: user.passwordHash,
+        mustChangePassword: user.mustChangePassword,
         failedLoginAttempts: user.failedLoginAttempts,
         lockedUntil: user.lockedUntil,
       },
@@ -654,15 +659,17 @@ export const changePassword = async ({
 
   const newPasswordHash = hashPassword(newPassword);
 
-  await prisma.user.update({
+  const updatedUser = await prisma.user.update({
     where: { id: user.id },
     data: {
       passwordHash: newPasswordHash,
+      mustChangePassword: false,
     },
   });
 
   return {
     message: "Contrasena actualizada correctamente.",
+    user: asPublicUser(updatedUser),
   };
 };
 

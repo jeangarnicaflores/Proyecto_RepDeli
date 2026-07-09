@@ -16,6 +16,7 @@ model User {
   role                   String    @default("CLIENTE")
   accountStatus          String    @default("PENDING_VERIFICATION")
   passwordHash           String?
+  mustChangePassword     Boolean   @default(false)
   emailVerifiedAt        DateTime?
   failedLoginAttempts    Int       @default(0)
   lockedUntil            DateTime?

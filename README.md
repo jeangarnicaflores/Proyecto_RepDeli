@@ -107,6 +107,7 @@ Rutas principales:
 - `POST /auth/register/verify-email`
 - `POST /auth/login`
 - `POST /auth/recover-password`
+- `PATCH /auth/change-password`
 - `POST /auth/logout`
 - `PATCH /auth/profile`
 - `PATCH /auth/preferences`
