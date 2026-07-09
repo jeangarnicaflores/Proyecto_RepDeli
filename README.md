@@ -1,293 +1,159 @@
-# RepDeli Backend (Expo + Prisma + SQLite)
+# RepDeli
 
-Backend API para las tarjetas `ACC-01` (registro), `ACC-02` (iniciar sesion), `ACC-03` (cerrar sesion), `CAT-01` (catalogo de productos y busqueda), `PED-01` (confirmar pedido) y `PED-02` (seguimiento en tiempo real), pensado para consumo desde Expo.
+Backend Express + Prisma + SQLite con cliente Expo incluido en `expo-client/`.
 
 ## Stack
 
 - Node.js + Express
 - Prisma ORM
-- SQLite (`RepDeli.base`)
+- SQLite
+- Expo / React Native
+- Socket.IO para seguimiento en tiempo real
+- Cloudinary para imagenes
+- Gmail/Nodemailer para correos
 
-## Configuracion
+## Variables de entorno
 
-Archivo `.env` en la raiz:
+Crea un archivo `.env` en la raiz. Usa valores reales solo en tu maquina local; no subas `.env`.
 
 ```env
-DATABASE_URL="file:C:/Users/mario/OneDrive/Documentos/GitHub/Proyecto_RepDeli/RepDeli.base"
+DATABASE_URL="file:./RepDeli.base"
 PORT=3001
 EXPO_PUBLIC_API_PORT=3001
-# Opcional si Expo no logra inferir la IP de tu PC:
+# Opcional si Expo no logra detectar la IP local:
 # EXPO_PUBLIC_API_BASE_URL=http://TU_IP_LOCAL:3001/api/v1
 EXPO_PUBLIC_API_TIMEOUT_MS=10000
+
 NODE_ENV=development
 EMAIL_TOKEN_TTL_MINUTES=30
 LOGIN_MAX_FAILED_ATTEMPTS=5
 LOGIN_LOCK_MINUTES=5
 SESSION_TTL_HOURS=24
-# Secreto usado para firmar o cifrar sesiones/tokens internos.
-# Conviene reemplazarlo por un valor largo, unico y privado en produccion.
-SESSION_SECRET="cambia-este-secreto-por-uno-largo-y-unico-32-chars-min"
-# Cuenta Gmail usada por la API para enviar correos.
-GMAIL_USER="proyectomovilesmodoserio@gmail.com"
-# Contrasena de aplicacion de Gmail.
-APP_PASSWORD_GMAIL="xxxx xxxx xxxx xxxx"
-# Cloudinary para guardar imagenes de perfil y productos.
+SESSION_SECRET="cambia-este-secreto-por-uno-largo-y-unico"
+
+GMAIL_USER="tu-correo@gmail.com"
+APP_PASSWORD_GMAIL="tu-contrasena-de-aplicacion"
+
 CLOUDINARY_CLOUD_NAME="tu-cloud-name"
 CLOUDINARY_API_KEY="tu-api-key"
 CLOUDINARY_API_SECRET="tu-api-secret"
 ```
 
-## Uso para correr el programa
+Gmail y Cloudinary son necesarios solo para correos e imagenes. El resto de la app puede funcionar aunque esos servicios no esten configurados.
 
-Ahora puedes ejecutar backend + Expo en una sola terminal con un solo comando.
-
-### 1) Preparacion inicial (solo la primera vez)
+## Instalacion
 
 ```bash
-# en la raiz del repo
 npm install
-npm install socket.io
+npm --prefix expo-client install
 npm run prisma:sync
 npm run db:seed
 ```
 
-```bash
-# en expo-client/
-cd expo-client
-npx expo install expo-location
-npx expo install react-native-maps
-npm install socket.io-client
-```
+`npm run db:seed` carga el catalogo inicial y crea las cuentas de prueba.
 
-`prisma:sync` ejecuta `prisma:push` + `prisma:generate`.
-`db:seed` carga el catalogo inicial (50 productos).
-
-### 2) Levantar todo en una sola terminal (backend + Expo)
+## Correr el proyecto
 
 ```bash
-# raiz del repo
 npm run dev
 ```
 
-Backend activo en:
+Este comando:
 
-- `http://localhost:<PORT>`
-- `http://localhost:<PORT>/api/v1/health`
+- detiene procesos previos en los puertos usados por el proyecto;
+- ejecuta `prisma:sync` (`prisma db push` + `prisma generate`);
+- levanta backend y Expo en paralelo.
 
-Expo se abre desde el mismo comando en paralelo (QR / emulador).
-Si estas en terminal local, veras la interfaz completa de Expo (QR y atajos de teclado).
-`npm run dev` sincroniza Prisma automaticamente (`db push` + `generate`) antes de iniciar.
+Importante: `npm run dev` no instala dependencias y no ejecuta `db:seed`.
 
-### 3) Opcional: levantar solo una parte
+Comandos utiles:
 
 ```bash
-# solo backend
-npm run dev:api
-
-# solo Expo
-npm run dev:expo
+npm run dev:api      # solo backend
+npm run dev:expo     # solo Expo
+npm run dev:stop     # detener procesos del proyecto
+npm run db:seed      # regenerar catalogo y cuentas demo
+npm run prisma:sync  # sincronizar Prisma
 ```
 
-### 4) Flujo de prueba recomendado
+## Cuentas de prueba
 
-1. Abre la app y entra a `Registrarse`.
-2. Crea una cuenta.
-3. Vuelve e inicia sesion con el mismo correo y contrasena.
-4. En dashboard entra a `Catalogo de productos (CAT-01)` y prueba busqueda/filtros/detalle.
-5. Agrega productos al carrito, completa direccion/metodo de pago y confirma el pedido (`PED-01`).
-6. Entra a `Mis pedidos` para revisar historial y seguimiento en tiempo real (`PED-02`).
-7. Revisa el correo de la cuenta registrada: debe llegar bienvenida y, al comprar, resumen del pedido.
-8. Prueba `Cerrar sesion`.
+Se crean o actualizan con `npm run db:seed`.
 
-Si usas una cuenta antigua sin correo guardado o con correo incorrecto, completa el campo `Correo para comprobante` en el carrito antes de confirmar el pedido.
+| Rol | Correo | Contrasena |
+| --- | --- | --- |
+| Cliente | `cliente@repdeli.test` | `RepDeli1!` |
+| Vendedor | `vendedor@repdeli.test` | `RepDeli1!` |
+| Repartidor | `repartidor@repdeli.test` | `RepDeli1!` |
 
-### 5) Errores comunes
+Notas:
 
-- `EADDRINUSE` en `<PORT>`: ya hay otro backend corriendo en ese puerto. Cierra el proceso anterior.
-- Si falla conexion desde celular fisico, verifica que PC y celular esten en la misma red Wi-Fi. Si usas modo tunnel o la IP no se infiere bien, define `EXPO_PUBLIC_API_BASE_URL=http://TU_IP_LOCAL:3001/api/v1` en `.env`.
-- Si la terminal queda "pegada" o no responde al detener, abre otra terminal en la raiz y ejecuta `npm run dev:stop`.
+- La cuenta vendedora queda enlazada a `Tienda Demo RepDeli`.
+- La cuenta repartidora queda disponible para entregas.
+- Son cuentas normales del sistema; si no puedes subir imagenes, revisa Cloudinary.
 
-## Estructura actual del proyecto
+## API
+
+Base URL:
 
 ```text
-prisma/
-  schema.prisma
-
-src/
-  app.js
-  server.js
-  apis/
-    index.js
-    health/
-      health.routes.js
-    auth/
-      auth.routes.js
-      auth.controller.js
-      auth.service.js
-      auth.validators.js
-    catalog/
-      catalog.routes.js
-      catalog.controller.js
-      catalog.service.js
-      catalog.validators.js
-    orders/
-      orders.routes.js
-      orders.controller.js
-      orders.service.js
-      orders.validators.js
-    uploads/
-      uploads.routes.js
-      uploads.controller.js
-      uploads.service.js
-      uploads.validators.js
-  connections/
-    prisma.js
-  middlewares/
-    error-handler.js
-  utils/
-    cloudinary-service.js
-    email-service.js
-    http-error.js
-    security.js
+http://localhost:3001/api/v1
 ```
 
-Nota: esta base ya no usa Sequelize ni carpetas antiguas como `src/config/database.js`, `src/models`, `src/routes` o `src/database`.
+Rutas principales:
 
-## Endpoints de autenticacion
-
-Base URL: `http://localhost:<PORT>/api/v1`
-
-- `POST /auth/register/check-account`
+- `GET /health`
 - `POST /auth/register/email`
 - `POST /auth/register/verify-email`
-- `POST /auth/register/resend-verification`
-- `POST /auth/register/oauth`
 - `POST /auth/login`
+- `POST /auth/recover-password`
 - `POST /auth/logout`
-
-## Endpoints de catalogo (CAT-01)
-
-Base URL: `http://localhost:<PORT>/api/v1`
-
+- `PATCH /auth/profile`
+- `PATCH /auth/preferences`
 - `GET /catalog/products`
 - `GET /catalog/products/:productId`
-- `GET /catalog/suggestions`
-
-### Query params de `GET /catalog/products`
-
-- `page` (default `1`)
-- `limit` (default `20`, max `50`)
-- `q` (texto de busqueda)
-- `category` (slug de categoria)
-- `vendor` (slug de vendedor)
-- `featured` (`true` o `false`)
-- `available` (`true` para solo stock > 0)
-
-## Endpoints de pedidos (PED-01)
-
-Base URL: `http://localhost:<PORT>/api/v1`
-
+- `GET /favorites`
+- `POST /favorites`
+- `DELETE /favorites`
 - `POST /orders`
-- `GET /orders?userId=<USER_ID>`
-- `GET /orders/:orderId?userId=<USER_ID>`
-- `GET /orders/:orderId/tracking?userId=<USER_ID>`
+- `GET /orders`
+- `GET /orders/:orderId/tracking`
+- `GET /orders/vendor`
+- `POST /uploads/profile-image`
+- `POST /uploads/product-image`
+- `GET /vendor-products`
+- `POST /vendor-products`
+- `PATCH /vendor-products/:productId`
+- `GET /deliveries/me`
+- `PATCH /deliveries/availability`
+- `GET /deliveries/available-orders`
+- `GET /notifications`
 
-### Body de `POST /orders`
+La API responde normalmente como:
 
 ```json
-{
-  "userId": "USER_ID",
-  "deliveryAddress": "Calle 123, comuna",
-  "paymentMethod": "TARJETA",
-  "contactName": "Nombre contacto",
-  "contactPhone": "+56912345678",
-  "contactEmail": "correo@dominio.com",
-  "notes": "Observaciones opcionales",
-  "items": [
-    {
-      "productId": "PRODUCT_ID",
-      "quantity": 1
-    }
-  ]
-}
+{ "ok": true, "data": {} }
 ```
 
-Validaciones principales:
-
-- No se puede confirmar sin direccion valida.
-- Debe existir un metodo de pago: `EFECTIVO`, `TARJETA` o `TRANSFERENCIA`.
-- El carrito debe incluir al menos un producto.
-- Se valida que los productos existan, esten activos y tengan stock suficiente.
-- Al confirmar, se genera un identificador unico del pedido, se descuenta stock y se guarda el estado inicial `RECIBIDO`.
-- Al confirmar, se envia un correo con numero de pedido, estado, direccion, metodo de pago, entrega estimada, productos y total.
-- El carrito permite indicar `Correo para comprobante`; si se deja vacio, la API intenta usar el correo guardado en la cuenta.
-
-## Seguimiento en tiempo real (PED-02)
-
-El seguimiento utiliza ubicación GPS real del repartidor cuando el pedido está en estado `EN_CAMINO`.
-
-El frontend envía la ubicación del repartidor al backend cada 4 segundos mediante Socket.IO. El backend guarda la última ubicación válida y la retransmite al cliente conectado al pedido.
-
-Etapas visibles:
-
-- `RECIBIDO`: pedido recibido.
-- `EN_PREPARACION`: pedido en preparacion.
-- `DESPACHADO`: pedido despachado.
-- `EN_CAMINO`: repartidor en camino.
-- `ENTREGADO`: pedido entregado.
-- `CANCELADO`: pedido cancelado.
-
-La app muestra:
-
-- estado actual y etiqueta visible;
-- historial de estados;
-- mapa real con `react-native-maps`;
-- marcador del repartidor;
-- marcador del destino;
-- ruta visual entre ambos puntos;
-- distancia estimada y coordenadas GPS;
-- ultima ubicacion valida del repartidor.
-
-Para dibujar la ruta por calles se consulta OSRM desde el frontend:
-
-````text
-https://router.project-osrm.org/route/v1/driving/
-
-## Correos automaticos
-
-La API envia correos con Gmail usando `GMAIL_USER` y `APP_PASSWORD_GMAIL`.
-
-- Registro (`ACC-01`): al verificar/finalizar la cuenta se envia un correo de bienvenida.
-- Pedido (`PED-01`): al confirmar una compra se envia un resumen/comprobante del pedido.
-
-Si Gmail no esta configurado o falla el envio, la operacion principal no se cancela: el usuario queda registrado o el pedido queda confirmado, y el backend registra el fallo en consola.
-
-## Imagenes en Cloudinary
-
-La API sube imagenes a Cloudinary usando `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET`.
-
-- `POST /uploads/profile-image`: sube foto de perfil a `proyecto_repdeli/perfiles`.
-- `POST /uploads/product-image`: sube imagen de producto a `proyecto_repdeli/productos`.
-
-Body esperado:
+o:
 
 ```json
-{
-  "userId": "USER_ID",
-  "imageDataUri": "data:image/jpeg;base64,..."
-}
-````
+{ "ok": false, "error": { "code": "ERROR_CODE", "message": "Mensaje" } }
+```
 
-En productos puedes enviar `productId` en lugar de `userId`. La respuesta entrega `imageUrl`, que es la URL segura que se debe guardar en `photoUrl` o `imageUrl`.
+## Flujo de prueba rapido
 
-## Notas para Expo
+1. Ejecuta `npm run db:seed` si necesitas datos demo.
+2. Ejecuta `npm run dev`.
+3. Abre Expo en el celular o emulador.
+4. Inicia sesion con una cuenta demo.
+5. Prueba catalogo, carrito, pedidos, productos de vendedor o entregas segun el rol.
 
-- Respuesta estandar: `{ ok, data }` o `{ ok, error }`.
-- En `NODE_ENV=development` se devuelve `debug.verificationToken` para probar verificacion de correo sin SMTP.
-- `POST /auth/login` devuelve `accessToken` para usar como `Authorization: Bearer <token>`.
+## Problemas comunes
 
-## Expo frontend incluido
-
-Este repo incluye un frontend Expo en `expo-client/` con pantalla de bienvenida, registro, login, cierre de sesion, catalogo CAT-01, carrito, confirmacion de pedido PED-01, historial y seguimiento PED-02 conectado a la API.
-
-La app detecta automaticamente la IP host de Expo para conectarse al backend.
+- Si el celular no conecta con la API, confirma que PC y telefono esten en la misma red Wi-Fi.
+- Si Expo detecta mal la IP, define `EXPO_PUBLIC_API_BASE_URL=http://TU_IP_LOCAL:3001/api/v1`.
+- Si falla Cloudinary, revisa `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` y `CLOUDINARY_API_SECRET`.
+- Si falla Gmail, revisa `GMAIL_USER` y `APP_PASSWORD_GMAIL`.
+- Si aparece `EADDRINUSE`, ejecuta `npm run dev:stop`.
+- Despues de un merge con dependencias nuevas, ejecuta `npm install` y `npm --prefix expo-client install`.

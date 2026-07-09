@@ -3,6 +3,7 @@ import {
   checkAccountController,
   loginController,
   logoutController,
+  recoverPasswordController,
   registerWithEmailController,
   registerWithOAuthController,
   resendVerificationController,
@@ -20,6 +21,7 @@ router.post("/register/verify-email", verifyEmailController);
 router.post("/register/resend-verification", resendVerificationController);
 router.post("/register/oauth", registerWithOAuthController);
 router.post("/login", loginController);
+router.post("/recover-password", recoverPasswordController);
 router.post("/logout", logoutController);
 router.patch("/change-password", changePasswordController);
 router.patch("/profile", updateProfileController);

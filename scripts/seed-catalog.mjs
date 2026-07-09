@@ -1,4 +1,5 @@
 import prisma from "../src/connections/prisma.js";
+import { hashPassword } from "../src/utils/security.js";
 
 const categorySeed = [
   { name: "Repuestos", slug: "repuestos" },
@@ -14,6 +15,37 @@ const vendorSeed = [
   { name: "Garage Sur", slug: "garage-sur", city: "Concepcion" },
   { name: "Repuestos Express", slug: "repuestos-express", city: "Valparaiso" },
   { name: "Motores Pro", slug: "motores-pro", city: "La Serena" },
+];
+
+const testPassword = "RepDeli1!";
+
+const testAccountSeed = [
+  {
+    name: "Cliente Demo",
+    email: "cliente@repdeli.test",
+    phone: "+56911111111",
+    role: "CLIENTE",
+  },
+  {
+    name: "Vendedor Demo",
+    email: "vendedor@repdeli.test",
+    phone: "+56922222222",
+    role: "VENDEDOR",
+    vendor: {
+      name: "Tienda Demo RepDeli",
+      slug: "tienda-demo-repdeli",
+      city: "Santiago",
+    },
+  },
+  {
+    name: "Repartidor Demo",
+    email: "repartidor@repdeli.test",
+    phone: "+56933333333",
+    role: "REPARTIDOR",
+    driver: {
+      isAvailable: true,
+    },
+  },
 ];
 
 const productBlueprints = [
@@ -105,6 +137,136 @@ const slugify = (text) =>
 
 const buildProductDescription = ({ name, categoryName, vendorName }) =>
   `${name}. Producto de la categoria ${categoryName}, distribuido por ${vendorName}. Compatible con uso automotriz urbano y ruta, con foco en durabilidad y rendimiento.`;
+
+const ensureTermsAcceptance = async ({ tx, userId }) => {
+  const existing = await tx.termsAcceptance.findFirst({
+    where: {
+      userId,
+      version: "v1",
+      source: "seed_test_accounts",
+    },
+  });
+
+  if (existing) return;
+
+  await tx.termsAcceptance.create({
+    data: {
+      userId,
+      version: "v1",
+      source: "seed_test_accounts",
+    },
+  });
+};
+
+const ensureVendorProfile = async ({ tx, userId, vendor }) => {
+  const existing = await tx.vendor.findFirst({
+    where: {
+      OR: [{ ownerUserId: userId }, { slug: vendor.slug }],
+    },
+  });
+
+  if (existing) {
+    await tx.vendor.update({
+      where: { id: existing.id },
+      data: {
+        name: vendor.name,
+        slug: vendor.slug,
+        city: vendor.city,
+        ownerUserId: userId,
+        isActive: true,
+      },
+    });
+    return;
+  }
+
+  await tx.vendor.create({
+    data: {
+      ...vendor,
+      ownerUserId: userId,
+      isActive: true,
+    },
+  });
+};
+
+const seedTestAccounts = async () => {
+  let createdOrUpdated = 0;
+
+  for (const account of testAccountSeed) {
+    await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      const passwordHash = hashPassword(testPassword);
+      const user = await tx.user.upsert({
+        where: { email: account.email },
+        create: {
+          name: account.name,
+          email: account.email,
+          phone: account.phone,
+          role: account.role,
+          accountStatus: "ACTIVE",
+          emailVerifiedAt: now,
+          passwordHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+        update: {
+          name: account.name,
+          phone: account.phone,
+          role: account.role,
+          accountStatus: "ACTIVE",
+          emailVerifiedAt: now,
+          passwordHash,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+          pendingEmail: null,
+        },
+      });
+
+      await tx.authAccount.upsert({
+        where: {
+          provider_providerAccountId: {
+            provider: "EMAIL",
+            providerAccountId: account.email,
+          },
+        },
+        create: {
+          userId: user.id,
+          provider: "EMAIL",
+          providerAccountId: account.email,
+        },
+        update: {
+          userId: user.id,
+        },
+      });
+
+      await ensureTermsAcceptance({ tx, userId: user.id });
+
+      if (account.vendor) {
+        await ensureVendorProfile({
+          tx,
+          userId: user.id,
+          vendor: account.vendor,
+        });
+      }
+
+      if (account.driver) {
+        await tx.driverProfile.upsert({
+          where: { userId: user.id },
+          create: {
+            userId: user.id,
+            isAvailable: account.driver.isAvailable,
+          },
+          update: {
+            isAvailable: account.driver.isAvailable,
+          },
+        });
+      }
+    });
+
+    createdOrUpdated += 1;
+  }
+
+  return { createdOrUpdated };
+};
 
 const seedCatalog = async () => {
   const categories = {};
@@ -205,8 +367,12 @@ const seedCatalog = async () => {
 const run = async () => {
   try {
     const result = await seedCatalog();
+    const testAccounts = await seedTestAccounts();
     console.log(
       `[seed-catalog] Productos procesados: ${result.createdOrUpdated}. Inactivos: ${result.inactiveCount}. Destacados: ${result.featuredCount}.`,
+    );
+    console.log(
+      `[seed-catalog] Cuentas de prueba procesadas: ${testAccounts.createdOrUpdated}.`,
     );
   } finally {
     await prisma.$disconnect();

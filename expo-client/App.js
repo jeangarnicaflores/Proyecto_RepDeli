@@ -693,10 +693,12 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [recoveringPassword, setRecoveringPassword] = useState(false);
+  const busy = loading || recoveringPassword;
 
   const canSubmit = useMemo(
-    () => Boolean(email.trim() && password.trim() && !loading),
-    [email, loading, password],
+    () => Boolean(email.trim() && password.trim() && !busy),
+    [busy, email, password],
   );
 
   const onSubmit = async () => {
@@ -723,6 +725,43 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
       Alert.alert("Error al iniciar sesion", loginErrorMessage);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const onRecoverPassword = async () => {
+    const cleanEmail = email.trim();
+
+    if (!cleanEmail) {
+      Alert.alert(
+        "Correo requerido",
+        "Ingresa tu correo para enviar una contrasena temporal.",
+      );
+      return;
+    }
+
+    setRecoveringPassword(true);
+
+    try {
+      const data = await callApi({
+        endpoint: "/auth/recover-password",
+        body: { email: cleanEmail },
+      });
+
+      Alert.alert(
+        "Revisa tu correo",
+        data?.message ||
+          "Si el correo existe, enviaremos una contrasena temporal a esa cuenta.",
+      );
+    } catch (error) {
+      Alert.alert(
+        "Recuperar contrasena",
+        cleanDisplayMessage(
+          error.message,
+          "No se pudo solicitar la recuperacion de contrasena.",
+        ),
+      );
+    } finally {
+      setRecoveringPassword(false);
     }
   };
 
@@ -756,6 +795,21 @@ const LoginScreen = ({ onBack, onLoggedIn, initialEmail = "" }) => {
           <ActivityIndicator color="#0b1f29" />
         ) : (
           <Text style={styles.primaryButtonText}>Entrar</Text>
+        )}
+      </Pressable>
+      <Pressable
+        onPress={onRecoverPassword}
+        disabled={busy}
+        style={[
+          styles.linkButton,
+          styles.recoverPasswordButton,
+          busy && styles.buttonDisabled,
+        ]}
+      >
+        {recoveringPassword ? (
+          <ActivityIndicator color="#9fe3d8" />
+        ) : (
+          <Text style={styles.linkText}>Recuperar contrasena</Text>
         )}
       </Pressable>
     </ScrollView>
@@ -6784,6 +6838,10 @@ const styles = StyleSheet.create({
   },
   linkButton: {
     alignItems: "center",
+  },
+  recoverPasswordButton: {
+    marginTop: 2,
+    marginBottom: 12,
   },
   linkText: {
     color: "#9fe3d8",

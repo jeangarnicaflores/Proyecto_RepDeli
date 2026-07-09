@@ -168,6 +168,40 @@ export const sendWelcomeEmail = async ({ to, name, role }) => {
   return sendMailSafely({ to, subject, text, html });
 };
 
+export const sendTemporaryPasswordEmail = async ({
+  to,
+  name,
+  temporaryPassword,
+}) => {
+  const displayName = name || "usuario";
+  const subject = "RepDeli - Recuperacion de contrasena";
+  const text = [
+    `Hola ${displayName},`,
+    "",
+    "Recibimos una solicitud para recuperar tu contrasena de RepDeli.",
+    `Tu contrasena temporal es: ${temporaryPassword}`,
+    "",
+    "Inicia sesion con esta contrasena y cambiala desde tu perfil cuando puedas.",
+    "Si no solicitaste este cambio, ignora este correo y contacta soporte.",
+  ].join("\n");
+  const html = buildBaseHtml({
+    title: "Recuperacion de contrasena",
+    intro: `Hola ${displayName}, generamos una contrasena temporal para tu cuenta RepDeli.`,
+    body: `
+      <div style="background: #eef8f6; border: 1px solid #c8ebe4; border-radius: 10px; padding: 16px; margin-bottom: 18px;">
+        <p style="margin: 0 0 8px; font-weight: 700;">Contrasena temporal:</p>
+        <p style="font-size: 24px; font-weight: 800; letter-spacing: 1px; margin: 0; color: #0d1f2b;">${escapeHtml(
+          temporaryPassword,
+        )}</p>
+      </div>
+      <p>Inicia sesion con esta contrasena y cambiala desde tu perfil cuando puedas.</p>
+      <p style="margin-bottom: 0;">Si no solicitaste este cambio, ignora este correo y contacta soporte.</p>
+    `,
+  });
+
+  return sendMailSafely({ to, subject, text, html });
+};
+
 export const sendOrderConfirmationEmail = async ({ to, order }) => {
   const subject = `RepDeli - Pedido confirmado ${order.orderNumber}`;
   const currency = order.totals?.currency || DEFAULT_CURRENCY;

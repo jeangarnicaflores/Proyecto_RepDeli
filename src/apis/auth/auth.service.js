@@ -1,8 +1,12 @@
 import prisma from "../../connections/prisma.js";
 import HttpError from "../../utils/http-error.js";
-import { sendWelcomeEmail } from "../../utils/email-service.js";
+import {
+  sendTemporaryPasswordEmail,
+  sendWelcomeEmail,
+} from "../../utils/email-service.js";
 import {
   generateSessionToken,
+  generateTemporaryPassword,
   generateVerificationToken,
   hashPassword,
   hashToken,
@@ -15,6 +19,8 @@ const LOGIN_MAX_FAILED_ATTEMPTS = Number(
 );
 const LOGIN_LOCK_MINUTES = Number(process.env.LOGIN_LOCK_MINUTES || 5);
 const SESSION_TTL_HOURS = Number(process.env.SESSION_TTL_HOURS || 24);
+const RECOVERY_MESSAGE =
+  "Si el correo existe, enviaremos una contrasena temporal a esa cuenta.";
 
 const asPublicUser = (user) => ({
   id: user.id,
@@ -523,6 +529,68 @@ export const loginWithEmail = async ({
     message: "Inicio de sesion exitoso.",
     ...session,
     user: asPublicUser(updatedUser),
+  };
+};
+
+export const recoverPassword = async ({ email }) => {
+  const user = await prisma.user.findFirst({
+    where: { email },
+    include: {
+      authAccounts: {
+        select: { provider: true },
+      },
+    },
+  });
+
+  const canRecover =
+    user &&
+    user.accountStatus !== "SUSPENDED" &&
+    user.authAccounts.some((item) => item.provider === "EMAIL") &&
+    user.passwordHash;
+
+  if (!canRecover) {
+    return {
+      message: RECOVERY_MESSAGE,
+    };
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = hashPassword(temporaryPassword);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+    },
+  });
+
+  const emailDelivery = await sendTemporaryPasswordEmail({
+    to: user.email,
+    name: user.name,
+    temporaryPassword,
+  });
+
+  if (!emailDelivery.sent) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: {
+        passwordHash: user.passwordHash,
+        failedLoginAttempts: user.failedLoginAttempts,
+        lockedUntil: user.lockedUntil,
+      },
+    });
+
+    throw new HttpError(
+      503,
+      "No se pudo enviar la contrasena temporal. Intenta nuevamente mas tarde.",
+      emailDelivery.reason || "PASSWORD_RECOVERY_EMAIL_FAILED",
+    );
+  }
+
+  return {
+    message: RECOVERY_MESSAGE,
   };
 };
 

@@ -226,6 +226,20 @@ export const validateLoginPayload = (body) => {
   return { email, password };
 };
 
+export const validateRecoverPasswordPayload = (body) => {
+  const email = normalizeEmail(body?.email);
+
+  if (!email) {
+    throw new HttpError(
+      400,
+      "Debes ingresar un correo valido.",
+      "INVALID_EMAIL",
+    );
+  }
+
+  return { email };
+};
+
 export const validateLogoutPayload = (body) => {
   const token = asOptionalString(body?.token);
   return { token };

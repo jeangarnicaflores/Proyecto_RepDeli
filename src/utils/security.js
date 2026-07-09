@@ -2,6 +2,7 @@ import {
   createHash,
   createHmac,
   randomBytes,
+  randomInt,
   scryptSync,
   timingSafeEqual,
 } from "node:crypto";
@@ -34,3 +35,36 @@ export const generateVerificationToken = () => randomBytes(32).toString("hex");
 export const generateSessionToken = () => randomBytes(48).toString("hex");
 export const hashToken = (token) =>
   createHmac("sha256", getSessionSecret()).update(token).digest("hex");
+
+const pickRandom = (values) => values[randomInt(values.length)];
+
+const shuffleCharacters = (characters) => {
+  const items = [...characters];
+
+  for (let index = items.length - 1; index > 0; index -= 1) {
+    const swapIndex = randomInt(index + 1);
+    [items[index], items[swapIndex]] = [items[swapIndex], items[index]];
+  }
+
+  return items.join("");
+};
+
+export const generateTemporaryPassword = () => {
+  const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lowercase = "abcdefghijkmnopqrstuvwxyz";
+  const digits = "23456789";
+  const symbols = "!@#$%";
+  const allCharacters = `${uppercase}${lowercase}${digits}${symbols}`;
+  const characters = [
+    pickRandom(uppercase),
+    pickRandom(lowercase),
+    pickRandom(digits),
+    pickRandom(symbols),
+  ];
+
+  while (characters.length < 12) {
+    characters.push(pickRandom(allCharacters));
+  }
+
+  return shuffleCharacters(characters);
+};

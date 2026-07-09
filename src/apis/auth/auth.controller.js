@@ -2,6 +2,7 @@ import {
   checkAccountAvailability,
   loginWithEmail,
   logoutSession,
+  recoverPassword,
   registerWithEmail,
   registerWithOAuth,
   resendVerificationEmail,
@@ -16,6 +17,7 @@ import {
   validateLoginPayload,
   validateOAuthRegistrationPayload,
   validateLogoutPayload,
+  validateRecoverPasswordPayload,
   validateResendVerificationPayload,
   validateVerifyEmailPayload,
   validateChangePasswordPayload,
@@ -90,6 +92,16 @@ export const loginController = async (req, res, next) => {
       userAgent: req.headers["user-agent"],
       ipAddress: req.ip,
     });
+    res.json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const recoverPasswordController = async (req, res, next) => {
+  try {
+    const payload = validateRecoverPasswordPayload(req.body);
+    const result = await recoverPassword(payload);
     res.json({ ok: true, data: result });
   } catch (error) {
     next(error);
