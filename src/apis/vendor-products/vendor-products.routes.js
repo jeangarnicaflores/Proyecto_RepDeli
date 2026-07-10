@@ -4,6 +4,7 @@ import {
   listPublicVendorCatalogController,
   listVendorProductCategoriesController,
   listVendorProductsController,
+  updateVendorProfileController,
   updateVendorProductController,
   updateVendorProductStatusController,
 } from "./vendor-products.controller.js";
@@ -14,6 +15,7 @@ router.get("/categories", listVendorProductCategoriesController);
 router.get("/public/:vendorSlug", listPublicVendorCatalogController);
 router.get("/", listVendorProductsController);
 router.post("/", createVendorProductController);
+router.patch("/profile", updateVendorProfileController);
 router.patch("/:productId/status", updateVendorProductStatusController);
 router.patch("/:productId", updateVendorProductController);
 

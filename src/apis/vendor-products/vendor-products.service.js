@@ -36,6 +36,24 @@ const createUniqueSlug = async ({ delegate, baseValue }) => {
 const createShortDescription = (description) =>
   description.length > 140 ? `${description.slice(0, 137)}...` : description;
 
+const toVendorProfile = (vendor) => {
+  if (!vendor) return null;
+
+  return {
+    id: vendor.id,
+    name: vendor.name,
+    slug: vendor.slug,
+    city: vendor.city,
+    address: vendor.address,
+    phone: vendor.phone,
+    email: vendor.email,
+    latitude: vendor.latitude,
+    longitude: vendor.longitude,
+    sector: vendor.sector,
+    isActive: vendor.isActive,
+  };
+};
+
 const toVendorProduct = (product) => ({
   id: product.id,
   name: product.name,
@@ -59,12 +77,7 @@ const toVendorProduct = (product) => ({
     name: product.category.name,
     slug: product.category.slug,
   },
-  vendor: {
-    id: product.vendor.id,
-    name: product.vendor.name,
-    slug: product.vendor.slug,
-    city: product.vendor.city,
-  },
+  vendor: toVendorProfile(product.vendor),
   createdAt: product.createdAt,
   updatedAt: product.updatedAt,
 });
@@ -221,14 +234,61 @@ export const listVendorProducts = async ({ userId }) => {
 
   return {
     total: products.length,
-    vendor: {
-      id: user.vendorProfile.id,
-      name: user.vendorProfile.name,
-      slug: user.vendorProfile.slug,
-      city: user.vendorProfile.city,
-      isActive: user.vendorProfile.isActive,
-    },
+    vendor: toVendorProfile(user.vendorProfile),
     products: products.map(toVendorProduct),
+  };
+};
+
+export const updateVendorProfile = async ({
+  userId,
+  vendorName,
+  vendorCity,
+  vendorAddress,
+  vendorPhone,
+  vendorEmail,
+  vendorLatitude,
+  vendorLongitude,
+  vendorSector,
+}) => {
+  const vendor = await prisma.$transaction(async (tx) => {
+    const user = await assertVendorUser(tx, userId);
+
+    const data = {
+      name: vendorName,
+      city: vendorCity,
+      address: vendorAddress,
+      phone: vendorPhone,
+      email: vendorEmail,
+      latitude: vendorLatitude,
+      longitude: vendorLongitude,
+      sector: vendorSector,
+      isActive: true,
+    };
+
+    if (user.vendorProfile) {
+      return tx.vendor.update({
+        where: { id: user.vendorProfile.id },
+        data,
+      });
+    }
+
+    const slug = await createUniqueSlug({
+      delegate: tx.vendor,
+      baseValue: vendorName,
+    });
+
+    return tx.vendor.create({
+      data: {
+        ...data,
+        slug,
+        ownerUserId: user.id,
+      },
+    });
+  });
+
+  return {
+    message: "Datos del comercio guardados correctamente.",
+    vendor: toVendorProfile(vendor),
   };
 };
 
@@ -386,6 +446,12 @@ export const listPublicVendorCatalog = async ({ vendorSlug }) => {
       name: true,
       slug: true,
       city: true,
+      address: true,
+      phone: true,
+      email: true,
+      latitude: true,
+      longitude: true,
+      sector: true,
       isActive: true,
     },
   });

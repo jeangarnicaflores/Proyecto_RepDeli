@@ -3,12 +3,14 @@ import {
   listPublicVendorCatalog,
   listVendorProductCategories,
   listVendorProducts,
+  updateVendorProfile,
   updateVendorProduct,
   updateVendorProductStatus,
 } from "./vendor-products.service.js";
 import {
   validateCreateVendorProductPayload,
   validatePublicVendorCatalogParams,
+  validateUpdateVendorProfilePayload,
   validateUpdateVendorProductPayload,
   validateUpdateVendorProductStatusPayload,
   validateVendorProductCategoriesQuery,
@@ -40,6 +42,16 @@ export const createVendorProductController = async (req, res, next) => {
     const payload = validateCreateVendorProductPayload(req.body);
     const result = await createVendorProduct(payload);
     res.status(201).json({ ok: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const updateVendorProfileController = async (req, res, next) => {
+  try {
+    const payload = validateUpdateVendorProfilePayload(req.body);
+    const result = await updateVendorProfile(payload);
+    res.json({ ok: true, data: result });
   } catch (error) {
     next(error);
   }

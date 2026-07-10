@@ -58,6 +58,12 @@ model Vendor {
   name        String
   slug        String    @unique
   city        String?
+  address     String?
+  phone       String?
+  email       String?
+  latitude    Float?
+  longitude   Float?
+  sector      String?
   ownerUserId String?   @unique
   isActive    Boolean   @default(true)
   createdAt   DateTime  @default(now())
@@ -176,6 +182,13 @@ model Order {
   userId                   String
   status                   String    @default("RECIBIDO")
   deliveryAddress          String
+  pickupVendorName         String?
+  pickupAddress            String?
+  pickupLatitude           Float?
+  pickupLongitude          Float?
+  pickupSector             String?
+  pickupPhone              String?
+  pickupEmail              String?
   destinationLatitude      Float?
   destinationLongitude     Float?
   destinationSector        String?

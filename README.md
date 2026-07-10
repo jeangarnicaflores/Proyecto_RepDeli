@@ -23,6 +23,9 @@ EXPO_PUBLIC_API_PORT=3001
 # Opcional si Expo no logra detectar la IP local:
 # EXPO_PUBLIC_API_BASE_URL=http://TU_IP_LOCAL:3001/api/v1
 EXPO_PUBLIC_API_TIMEOUT_MS=10000
+# Opcional: activa sugerencias de direcciones con Google Places.
+# Si queda vacio, la app usa proveedores libres como respaldo.
+EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=""
 
 NODE_ENV=development
 EMAIL_TOKEN_TTL_MINUTES=30

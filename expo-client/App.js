@@ -25,6 +25,10 @@ import Constants from "expo-constants";
 const API_PORT = process.env.EXPO_PUBLIC_API_PORT || "3001";
 const CONFIGURED_API_BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL;
 const API_TIMEOUT_MS = Number(process.env.EXPO_PUBLIC_API_TIMEOUT_MS || 10000);
+const GOOGLE_MAPS_API_KEY =
+  process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY ||
+  process.env.EXPO_PUBLIC_GOOGLE_PLACES_API_KEY ||
+  "";
 const IS_EXPO_GO = Constants.appOwnership === "expo";
 
 const getNotificationsModule = () => {
@@ -90,6 +94,519 @@ const API_BASE_URL = resolveApiBaseUrl();
 
 const SOCKET_BASE_URL = API_BASE_URL.replace(/\/api\/v1$/, "");
 const LOCATION_SEND_INTERVAL_MS = 4000;
+const ADDRESS_LOOKUP_TIMEOUT_MS = 7000;
+const ADDRESS_SUGGESTION_LIMIT = 5;
+const ANTOFAGASTA_ADDRESS_BOUNDS = {
+  minLatitude: -23.82,
+  maxLatitude: -23.42,
+  minLongitude: -70.55,
+  maxLongitude: -70.25,
+};
+const ANTOFAGASTA_ADDRESS_VIEWBOX = "-70.55,-23.42,-70.25,-23.82";
+const ANTOFAGASTA_ADDRESS_BBOX = "-70.55,-23.82,-70.25,-23.42";
+const ANTOFAGASTA_CENTER = {
+  latitude: -23.650927,
+  longitude: -70.397502,
+};
+
+const buildDeliveryDestinationFallback = () => ({
+  destinationLatitude: null,
+  destinationLongitude: null,
+  destinationSector: null,
+});
+
+const toRadians = (value) => (value * Math.PI) / 180;
+
+const calculateRouteDistanceKm = ({
+  fromLatitude,
+  fromLongitude,
+  toLatitude,
+  toLongitude,
+}) => {
+  if (
+    typeof fromLatitude !== "number" ||
+    typeof fromLongitude !== "number" ||
+    typeof toLatitude !== "number" ||
+    typeof toLongitude !== "number"
+  ) {
+    return null;
+  }
+
+  const earthRadiusKm = 6371;
+  const deltaLatitude = toRadians(toLatitude - fromLatitude);
+  const deltaLongitude = toRadians(toLongitude - fromLongitude);
+  const lat1 = toRadians(fromLatitude);
+  const lat2 = toRadians(toLatitude);
+  const a =
+    Math.sin(deltaLatitude / 2) ** 2 +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(deltaLongitude / 2) ** 2;
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return earthRadiusKm * c;
+};
+
+const trimToLength = (value, maxLength) => {
+  const text = String(value || "").trim();
+
+  if (text.length <= maxLength) {
+    return text;
+  }
+
+  return text.slice(0, maxLength - 1).trim();
+};
+
+const toCoordinateNumber = (value) => {
+  const numeric = Number(value);
+  return Number.isFinite(numeric) ? numeric : null;
+};
+
+const isAntofagastaCoordinate = ({ latitude, longitude }) =>
+  typeof latitude === "number" &&
+  typeof longitude === "number" &&
+  latitude >= ANTOFAGASTA_ADDRESS_BOUNDS.minLatitude &&
+  latitude <= ANTOFAGASTA_ADDRESS_BOUNDS.maxLatitude &&
+  longitude >= ANTOFAGASTA_ADDRESS_BOUNDS.minLongitude &&
+  longitude <= ANTOFAGASTA_ADDRESS_BOUNDS.maxLongitude;
+
+const compactUniqueTextParts = (parts) => {
+  const cleanParts = [];
+
+  for (const part of parts) {
+    const cleanPart = String(part || "").trim();
+
+    if (
+      cleanPart &&
+      !cleanParts.some(
+        (item) => item.toLowerCase() === cleanPart.toLowerCase(),
+      )
+    ) {
+      cleanParts.push(cleanPart);
+    }
+  }
+
+  return cleanParts;
+};
+
+const buildAddressSuggestionFromPlace = (place) => {
+  const latitude = toCoordinateNumber(place?.lat);
+  const longitude = toCoordinateNumber(place?.lon);
+
+  if (!isAntofagastaCoordinate({ latitude, longitude })) {
+    return null;
+  }
+
+  const address = place?.address || {};
+  const displayParts = String(place?.display_name || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const streetName =
+    address.road ||
+    address.pedestrian ||
+    address.footway ||
+    address.path ||
+    address.neighbourhood ||
+    address.suburb ||
+    place?.name ||
+    displayParts[0];
+  const title = trimToLength(
+    compactUniqueTextParts([streetName, address.house_number]).join(" ") ||
+      displayParts[0] ||
+      "Direccion",
+    70,
+  );
+  const subtitle = trimToLength(
+    compactUniqueTextParts([
+      address.neighbourhood,
+      address.suburb,
+      address.city || address.town || address.municipality,
+      "Antofagasta",
+      "Chile",
+    ]).join(", "),
+    95,
+  );
+  const suggestionAddress = trimToLength(
+    compactUniqueTextParts([title, subtitle]).join(", "),
+    180,
+  );
+
+  return {
+    id: String(place?.place_id || `${latitude}:${longitude}:${title}`),
+    provider: "nominatim",
+    title,
+    subtitle,
+    address: suggestionAddress,
+    addressNumber: address.house_number || getAddressNumberFromQuery(title),
+    latitude,
+    longitude,
+  };
+};
+
+const getAddressNumberFromQuery = (query) =>
+  String(query || "").match(/\b\d{1,6}\b/)?.[0] || "";
+
+const addressSuggestionMatchesQueryNumber = (suggestion, query) => {
+  const queryNumber = getAddressNumberFromQuery(query);
+
+  if (!queryNumber) {
+    return true;
+  }
+
+  return [
+    suggestion?.addressNumber,
+    suggestion?.title,
+    suggestion?.address,
+    suggestion?.subtitle,
+  ].some((part) =>
+    new RegExp(`\\b${queryNumber}\\b`).test(String(part || "")),
+  );
+};
+
+const scoreAddressSuggestion = (suggestion, query) => {
+  const hasQueryNumber = Boolean(getAddressNumberFromQuery(query));
+  let score = 0;
+
+  if (suggestion?.provider === "google") score += 40;
+  if (suggestion?.provider === "nominatim") score += 30;
+  if (suggestion?.provider === "photon") score += 10;
+  if (suggestion?.addressNumber) score += 20;
+
+  if (hasQueryNumber) {
+    score += addressSuggestionMatchesQueryNumber(suggestion, query) ? 100 : -80;
+  }
+
+  return score;
+};
+
+const buildAddressSuggestionFromPhotonFeature = (feature, query) => {
+  const coordinates = feature?.geometry?.coordinates || [];
+  const longitude = toCoordinateNumber(coordinates[0]);
+  const latitude = toCoordinateNumber(coordinates[1]);
+
+  if (!isAntofagastaCoordinate({ latitude, longitude })) {
+    return null;
+  }
+
+  const properties = feature?.properties || {};
+  const addressNumber = properties.housenumber || "";
+  const title = trimToLength(
+    compactUniqueTextParts([
+      properties.street || properties.name,
+      addressNumber,
+    ]).join(" ") ||
+      properties.name ||
+      "Direccion",
+    70,
+  );
+  const subtitle = trimToLength(
+    compactUniqueTextParts([
+      properties.district,
+      properties.locality,
+      properties.city,
+      properties.state,
+      "Antofagasta",
+      "Chile",
+    ]).join(", "),
+    95,
+  );
+
+  return {
+    id: String(properties.osm_id || `${latitude}:${longitude}:${title}`),
+    provider: "photon",
+    title,
+    subtitle,
+    addressNumber,
+    address: trimToLength(
+      compactUniqueTextParts([title, subtitle]).join(", "),
+      180,
+    ),
+    latitude,
+    longitude,
+  };
+};
+
+const buildAddressSuggestionFromGooglePrediction = (prediction) => ({
+  id: `google:${prediction.place_id}`,
+  provider: "google",
+  placeId: prediction.place_id,
+  title:
+    prediction.structured_formatting?.main_text ||
+    prediction.description ||
+    "Direccion",
+  subtitle:
+    prediction.structured_formatting?.secondary_text ||
+    "Antofagasta, Chile",
+  address: trimToLength(prediction.description, 180),
+  addressNumber: getAddressNumberFromQuery(prediction.description),
+});
+
+const buildAddressSuggestionFromGoogleDetails = (suggestion, result) => {
+  const latitude = toCoordinateNumber(result?.geometry?.location?.lat);
+  const longitude = toCoordinateNumber(result?.geometry?.location?.lng);
+
+  if (!isAntofagastaCoordinate({ latitude, longitude })) {
+    return null;
+  }
+
+  const address = trimToLength(
+    result?.formatted_address || suggestion.address,
+    180,
+  );
+
+  return {
+    ...suggestion,
+    title: trimToLength(result?.name || suggestion.title, 70),
+    subtitle: trimToLength(
+      address.replace(result?.name || suggestion.title || "", "").trim(),
+      95,
+    ),
+    address,
+    addressNumber: getAddressNumberFromQuery(address),
+    latitude,
+    longitude,
+  };
+};
+
+const searchGooglePlacesAddresses = async (
+  query,
+  limit = ADDRESS_SUGGESTION_LIMIT,
+) => {
+  if (!GOOGLE_MAPS_API_KEY) {
+    return [];
+  }
+
+  const params = toQueryString({
+    input: query,
+    key: GOOGLE_MAPS_API_KEY,
+    language: "es",
+    components: "country:cl",
+    location: `${ANTOFAGASTA_CENTER.latitude},${ANTOFAGASTA_CENTER.longitude}`,
+    radius: 35000,
+    strictbounds: true,
+  });
+  const response = await fetchWithTimeout(
+    `https://maps.googleapis.com/maps/api/place/autocomplete/json?${params}`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+      },
+    },
+    ADDRESS_LOOKUP_TIMEOUT_MS,
+  );
+  const data = await response.json();
+
+  if (!response.ok || !["OK", "ZERO_RESULTS"].includes(data?.status)) {
+    throw createAppError(
+      data?.error_message || "No se pudieron cargar sugerencias de Google Maps.",
+      "GOOGLE_ADDRESS_LOOKUP_FAILED",
+    );
+  }
+
+  return (data?.predictions || [])
+    .slice(0, limit)
+    .map(buildAddressSuggestionFromGooglePrediction);
+};
+
+const resolveGooglePlaceSuggestion = async (suggestion) => {
+  if (!GOOGLE_MAPS_API_KEY || suggestion?.provider !== "google") {
+    return null;
+  }
+
+  const params = toQueryString({
+    place_id: suggestion.placeId,
+    key: GOOGLE_MAPS_API_KEY,
+    language: "es",
+    fields: "name,formatted_address,geometry",
+  });
+  const response = await fetchWithTimeout(
+    `https://maps.googleapis.com/maps/api/place/details/json?${params}`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+      },
+    },
+    ADDRESS_LOOKUP_TIMEOUT_MS,
+  );
+  const data = await response.json();
+
+  if (!response.ok || data?.status !== "OK") {
+    return null;
+  }
+
+  return buildAddressSuggestionFromGoogleDetails(suggestion, data.result);
+};
+
+const searchPhotonAddresses = async (
+  query,
+  limit = ADDRESS_SUGGESTION_LIMIT,
+) => {
+  const params = toQueryString({
+    q: query,
+    limit,
+    lat: ANTOFAGASTA_CENTER.latitude,
+    lon: ANTOFAGASTA_CENTER.longitude,
+    bbox: ANTOFAGASTA_ADDRESS_BBOX,
+  });
+  const response = await fetchWithTimeout(
+    `https://photon.komoot.io/api/?${params}`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "Accept-Language": "es-CL,es;q=0.9",
+      },
+    },
+    ADDRESS_LOOKUP_TIMEOUT_MS,
+  );
+
+  if (!response.ok) {
+    throw createAppError(
+      "No se pudieron cargar sugerencias de direccion.",
+      "PHOTON_ADDRESS_LOOKUP_FAILED",
+    );
+  }
+
+  const data = await response.json();
+
+  return (data?.features || [])
+    .map((feature) => buildAddressSuggestionFromPhotonFeature(feature, query))
+    .filter(Boolean)
+    .slice(0, limit);
+};
+
+const searchNominatimAddresses = async (
+  query,
+  limit = ADDRESS_SUGGESTION_LIMIT,
+) => {
+  const searchText = query.toLowerCase().includes("antofagasta")
+    ? query
+    : `${query}, Antofagasta, Chile`;
+  const params = toQueryString({
+    format: "jsonv2",
+    addressdetails: 1,
+    limit,
+    countrycodes: "cl",
+    "accept-language": "es",
+    q: searchText,
+    viewbox: ANTOFAGASTA_ADDRESS_VIEWBOX,
+    bounded: 1,
+  });
+  const response = await fetchWithTimeout(
+    `https://nominatim.openstreetmap.org/search?${params}`,
+    {
+      method: "GET",
+      headers: {
+        Accept: "application/json",
+        "Accept-Language": "es-CL,es;q=0.9",
+      },
+    },
+    ADDRESS_LOOKUP_TIMEOUT_MS,
+  );
+
+  if (!response.ok) {
+    throw createAppError(
+      "No se pudieron cargar sugerencias de direccion.",
+      "ADDRESS_LOOKUP_FAILED",
+    );
+  }
+
+  const data = await response.json();
+
+  return (Array.isArray(data) ? data : [])
+    .map(buildAddressSuggestionFromPlace)
+    .filter(Boolean)
+    .slice(0, limit);
+};
+
+const searchAntofagastaAddresses = async (
+  query,
+  limit = ADDRESS_SUGGESTION_LIMIT,
+) => {
+  const cleanQuery = String(query || "").trim();
+
+  if (cleanQuery.length < 3) {
+    return [];
+  }
+
+  const hasQueryNumber = Boolean(getAddressNumberFromQuery(cleanQuery));
+  const seen = new Set();
+  const providerSearches = hasQueryNumber
+    ? [
+        searchGooglePlacesAddresses,
+        searchNominatimAddresses,
+        searchPhotonAddresses,
+      ]
+    : [
+        searchGooglePlacesAddresses,
+        searchPhotonAddresses,
+        searchNominatimAddresses,
+      ];
+  const suggestions = [];
+
+  for (const providerSearch of providerSearches) {
+    try {
+      const providerSuggestions = await providerSearch(cleanQuery, limit);
+
+      for (const suggestion of providerSuggestions) {
+        const key = `${suggestion.address || suggestion.title}|${
+          suggestion.placeId || suggestion.latitude || ""
+        }|${suggestion.longitude || ""}`.toLowerCase();
+
+        if (!seen.has(key)) {
+          seen.add(key);
+          suggestions.push(suggestion);
+        }
+      }
+
+      if (!hasQueryNumber && suggestions.length >= limit) {
+        return suggestions.slice(0, limit);
+      }
+    } catch (_error) {
+    }
+  }
+
+  return suggestions
+    .sort(
+      (left, right) =>
+        scoreAddressSuggestion(right, cleanQuery) -
+        scoreAddressSuggestion(left, cleanQuery),
+    )
+    .slice(0, limit);
+};
+
+const isUsableAddressSuggestion = (suggestion) =>
+  suggestion &&
+  isAntofagastaCoordinate({
+    latitude: toCoordinateNumber(suggestion.latitude),
+    longitude: toCoordinateNumber(suggestion.longitude),
+  });
+
+const buildDeliveryDestinationFromSuggestion = (suggestion) => ({
+  destinationLatitude: toCoordinateNumber(suggestion.latitude),
+  destinationLongitude: toCoordinateNumber(suggestion.longitude),
+  destinationSector: trimToLength(
+    suggestion.address || suggestion.title || "Antofagasta",
+    120,
+  ),
+});
+
+const resolveAddressSuggestionDestination = async (suggestion) => {
+  if (isUsableAddressSuggestion(suggestion)) {
+    return buildDeliveryDestinationFromSuggestion(suggestion);
+  }
+
+  if (suggestion?.provider === "google") {
+    const resolvedSuggestion = await resolveGooglePlaceSuggestion(suggestion);
+
+    if (isUsableAddressSuggestion(resolvedSuggestion)) {
+      return buildDeliveryDestinationFromSuggestion(resolvedSuggestion);
+    }
+  }
+
+  return null;
+};
 
 const fetchStreetRoute = async ({
   driverLatitude,
@@ -122,37 +639,105 @@ const fetchStreetRoute = async ({
   }));
 };
 
-const geocodeDeliveryAddress = async (deliveryAddress) => {
+const geocodeDeliveryAddress = async (
+  deliveryAddress,
+  selectedAddressSuggestion = null,
+) => {
   const cleanAddress = String(deliveryAddress || "").trim();
 
   if (!cleanAddress) {
-    return {
-      destinationLatitude: null,
-      destinationLongitude: null,
-      destinationSector: null,
-    };
+    return buildDeliveryDestinationFallback();
+  }
+
+  const selectedAddress = String(selectedAddressSuggestion?.address || "").trim();
+
+  if (
+    selectedAddressSuggestion &&
+    selectedAddress === cleanAddress &&
+    addressSuggestionMatchesQueryNumber(selectedAddressSuggestion, cleanAddress)
+  ) {
+    const selectedDestination = await resolveAddressSuggestionDestination(
+      selectedAddressSuggestion,
+    );
+
+    if (selectedDestination) {
+      return selectedDestination;
+    }
+  }
+
+  try {
+    const suggestions = await searchAntofagastaAddresses(cleanAddress, 5);
+    const hasCleanAddressNumber = Boolean(getAddressNumberFromQuery(cleanAddress));
+    const firstSuggestion =
+      suggestions.find((suggestion) =>
+        addressSuggestionMatchesQueryNumber(suggestion, cleanAddress),
+      ) ||
+      (hasCleanAddressNumber ? null : suggestions[0]);
+
+    if (firstSuggestion) {
+      const firstDestination =
+        await resolveAddressSuggestionDestination(firstSuggestion);
+
+      if (firstDestination) {
+        return firstDestination;
+      }
+    }
+  } catch (_error) {
   }
 
   const normalizedAddress = cleanAddress.toLowerCase().includes("antofagasta")
     ? cleanAddress
     : `${cleanAddress}, Antofagasta, Chile`;
 
-  const results = await Location.geocodeAsync(normalizedAddress);
+  if (Platform.OS === "android") {
+    try {
+      const permissionResult = await Location.getForegroundPermissionsAsync();
 
-  if (!results || results.length === 0) {
+      if (permissionResult.status !== "granted") {
+        const requestResult = await Location.requestForegroundPermissionsAsync();
+
+        if (requestResult.status !== "granted") {
+          throw createAppError(
+            "Selecciona una direccion sugerida de Antofagasta para calcular la ruta.",
+            "ADDRESS_GEOCODING_FAILED",
+          );
+        }
+      }
+    } catch (_error) {
+      throw createAppError(
+        "Selecciona una direccion sugerida de Antofagasta para calcular la ruta.",
+        "ADDRESS_GEOCODING_FAILED",
+      );
+    }
+  }
+
+  try {
+    const results = await Location.geocodeAsync(normalizedAddress);
+
+    if (!results || results.length === 0) {
+      throw createAppError(
+        "No se pudo encontrar la direccion ingresada. Escribe una direccion mas completa, por ejemplo: Porvenir 7335, Antofagasta.",
+        "ADDRESS_GEOCODING_FAILED",
+      );
+    }
+
+    const firstResult = results[0];
+
+    return {
+      destinationLatitude: firstResult.latitude,
+      destinationLongitude: firstResult.longitude,
+      destinationSector: trimToLength(normalizedAddress, 120),
+    };
+  } catch (error) {
+    if (error?.code === "ADDRESS_GEOCODING_FAILED") {
+      throw error;
+    }
+
     throw createAppError(
-      "No se pudo encontrar la direccion ingresada. Escribe una direccion mas completa, por ejemplo: Porvenir 7335, Antofagasta.",
+      "No se pudo encontrar la direccion en Antofagasta. Prueba con calle y numero, por ejemplo: Las Americas 1833.",
       "ADDRESS_GEOCODING_FAILED",
     );
   }
-
-  const firstResult = results[0];
-
-  return {
-    destinationLatitude: firstResult.latitude,
-    destinationLongitude: firstResult.longitude,
-    destinationSector: normalizedAddress,
-  };
 };
 
 const MESSAGE_REPLACEMENTS = [
@@ -451,6 +1036,153 @@ const MultilineTextField = ({
     />
   </View>
 );
+
+const AddressAutocompleteField = ({
+  label,
+  value,
+  onChangeText,
+  selectedSuggestion,
+  onSelectSuggestion,
+  placeholder = "Calle, numero o lugar",
+}) => {
+  const [suggestions, setSuggestions] = useState([]);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupMessage, setLookupMessage] = useState("");
+  const selectedAddressMatches =
+    selectedSuggestion?.address === String(value || "").trim();
+
+  useEffect(() => {
+    const query = String(value || "").trim();
+
+    if (selectedAddressMatches || query.length < 3) {
+      setSuggestions([]);
+      setLookupLoading(false);
+      setLookupMessage("");
+      return undefined;
+    }
+
+    let cancelled = false;
+    const timeoutId = setTimeout(async () => {
+      setLookupLoading(true);
+      setLookupMessage("");
+
+      try {
+        const addressSuggestions = await searchAntofagastaAddresses(query);
+
+        if (!cancelled) {
+          setSuggestions(addressSuggestions);
+          setLookupMessage(
+            addressSuggestions.length === 0
+              ? "Sin coincidencias en Antofagasta."
+              : "",
+          );
+        }
+      } catch (_error) {
+        if (!cancelled) {
+          setSuggestions([]);
+          setLookupMessage("No se pudieron cargar sugerencias.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLookupLoading(false);
+        }
+      }
+    }, 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, [value, selectedAddressMatches]);
+
+  const handleTextChange = (text) => {
+    onChangeText(text);
+
+    if (
+      selectedSuggestion &&
+      selectedSuggestion.address !== String(text || "").trim()
+    ) {
+      onSelectSuggestion(null);
+    }
+  };
+
+  const handleSelectSuggestion = (suggestion) => {
+    onChangeText(suggestion.address);
+    onSelectSuggestion(suggestion);
+    setSuggestions([]);
+    setLookupMessage("");
+  };
+
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <View
+        style={[
+          styles.inputRow,
+          selectedAddressMatches && styles.addressInputResolved,
+          suggestions.length > 0 && styles.addressInputWithSuggestions,
+        ]}
+      >
+        <MaterialCommunityIcons
+          name="map-marker-outline"
+          size={22}
+          color={selectedAddressMatches ? "#9fe3d8" : "#6f8798"}
+          style={styles.addressInputIcon}
+        />
+        <TextInput
+          style={styles.inputControl}
+          value={value}
+          onChangeText={handleTextChange}
+          placeholder={placeholder}
+          placeholderTextColor="#6f8798"
+          autoCapitalize="words"
+          returnKeyType="search"
+        />
+        <View style={styles.addressInputStatus}>
+          {lookupLoading ? (
+            <ActivityIndicator color="#9fe3d8" size="small" />
+          ) : selectedAddressMatches ? (
+            <MaterialCommunityIcons
+              name="check-circle"
+              size={21}
+              color="#9fe3d8"
+            />
+          ) : null}
+        </View>
+      </View>
+
+      {suggestions.length > 0 ? (
+        <View style={styles.addressSuggestionsBox}>
+          {suggestions.map((suggestion) => (
+            <Pressable
+              key={suggestion.id}
+              style={styles.addressSuggestionRow}
+              onPress={() => handleSelectSuggestion(suggestion)}
+            >
+              <MaterialCommunityIcons
+                name="map-marker"
+                size={20}
+                color="#9fe3d8"
+              />
+              <View style={styles.addressSuggestionContent}>
+                <Text style={styles.addressSuggestionTitle}>
+                  {suggestion.title}
+                </Text>
+                <Text style={styles.addressSuggestionSubtitle}>
+                  {suggestion.subtitle}
+                </Text>
+              </View>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+
+      {lookupMessage ? (
+        <Text style={styles.addressLookupMessage}>{lookupMessage}</Text>
+      ) : null}
+    </View>
+  );
+};
 
 const OptionButton = ({ label, active, onPress }) => (
   <Pressable
@@ -1195,7 +1927,10 @@ const DashboardScreen = ({
     <View style={styles.profileStatsGrid}>
       <ProfileStatCard value="3" label="Pedidos" />
       <ProfileStatCard value="8" label="Favoritos" />
-      <ProfileStatCard value="2" label="Direcciones" />
+      <ProfileStatCard
+        value={session?.user?.role === "VENDEDOR" ? "1" : "0"}
+        label={session?.user?.role === "VENDEDOR" ? "Comercio" : "Direcciones"}
+      />
     </View>
 
     <View style={styles.profileDivider} />
@@ -1206,16 +1941,20 @@ const DashboardScreen = ({
         label="Catalogo"
         onPress={onGoCatalog}
       />
-      <ProfileQuickAction
-        icon="cube-outline"
-        label="Mis pedidos"
-        onPress={onGoOrders}
-      />
-      <ProfileQuickAction
-        icon="cart-outline"
-        label={`Carrito${cartCount ? ` (${cartCount})` : ""}`}
-        onPress={onGoCart}
-      />
+      {session?.user?.role !== "VENDEDOR" ? (
+        <ProfileQuickAction
+          icon="cube-outline"
+          label="Mis pedidos"
+          onPress={onGoOrders}
+        />
+      ) : null}
+      {session?.user?.role !== "VENDEDOR" ? (
+        <ProfileQuickAction
+          icon="cart-outline"
+          label={`Carrito${cartCount ? ` (${cartCount})` : ""}`}
+          onPress={onGoCart}
+        />
+      ) : null}
       <ProfileQuickAction
         icon="heart-outline"
         label="Favoritos"
@@ -1240,10 +1979,22 @@ const DashboardScreen = ({
     />
     <ProfileMenuItem
       icon="map-marker-outline"
-      label="Direcciones"
-      onPress={() =>
-        Alert.alert("Direcciones", "Tienes 2 direcciones guardadas.")
+      label={
+        session?.user?.role === "VENDEDOR"
+          ? "Direccion del comercio"
+          : "Direcciones"
       }
+      onPress={() => {
+        if (session?.user?.role === "VENDEDOR") {
+          onGoVendorProducts();
+          return;
+        }
+
+        Alert.alert(
+          "Direcciones",
+          "Las direcciones se ingresan al confirmar una compra. La libreta de direcciones guardadas aun no esta activa.",
+        );
+      }}
     />
 
     <ProfileSectionTitle>Seguridad</ProfileSectionTitle>
@@ -1773,7 +2524,9 @@ const CatalogScreen = ({
         </View>
         <View style={styles.catalogHeaderActions}>
           <HeaderBackShortcut onPress={onBack} />
-          <CartShortcut count={cartCount} onPress={onOpenCart} />
+          {onOpenCart ? (
+            <CartShortcut count={cartCount} onPress={onOpenCart} />
+          ) : null}
         </View>
       </View>
 
@@ -1832,7 +2585,7 @@ const CatalogScreen = ({
                   </Text>
                 ) : null}
               </Pressable>
-              {suggestion.product ? (
+              {suggestion.product && onAddToCart ? (
                 <Pressable
                   style={[
                     styles.suggestionCartButton,
@@ -2134,7 +2887,9 @@ const CatalogDetailScreen = ({
         <Text style={[styles.formTitle, styles.catalogHeaderTitle]}>
           Detalle de producto
         </Text>
-        <CartShortcut count={cartCount} onPress={onOpenCart} />
+        {onOpenCart ? (
+          <CartShortcut count={cartCount} onPress={onOpenCart} />
+        ) : null}
       </View>
 
       {loading ? (
@@ -2192,33 +2947,35 @@ const CatalogDetailScreen = ({
             </Text>
           ))}
 
-          {getCartQuantity(detail.product.id) > 0 ? (
+          {onAddToCart && getCartQuantity(detail.product.id) > 0 ? (
             <Text style={styles.cartInlineStatus}>
               En carrito: {getCartQuantity(detail.product.id)}
             </Text>
           ) : null}
 
-          <Pressable
-            style={[
-              styles.primaryButton,
-              !isProductAvailable(detail.product) && styles.buttonDisabled,
-            ]}
-            onPress={() => onAddToCart(detail.product)}
-            disabled={!isProductAvailable(detail.product)}
-          >
-            <View style={styles.buttonContentRow}>
-              <MaterialCommunityIcons
-                name="cart-plus"
-                size={20}
-                color="#0b1f29"
-              />
-              <Text style={styles.primaryButtonText}>
-                {isProductAvailable(detail.product)
-                  ? "Agregar al carrito"
-                  : "Sin stock"}
-              </Text>
-            </View>
-          </Pressable>
+          {onAddToCart ? (
+            <Pressable
+              style={[
+                styles.primaryButton,
+                !isProductAvailable(detail.product) && styles.buttonDisabled,
+              ]}
+              onPress={() => onAddToCart(detail.product)}
+              disabled={!isProductAvailable(detail.product)}
+            >
+              <View style={styles.buttonContentRow}>
+                <MaterialCommunityIcons
+                  name="cart-plus"
+                  size={20}
+                  color="#0b1f29"
+                />
+                <Text style={styles.primaryButtonText}>
+                  {isProductAvailable(detail.product)
+                    ? "Agregar al carrito"
+                    : "Sin stock"}
+                </Text>
+              </View>
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
 
@@ -2338,6 +3095,32 @@ const buildVendorProductFormFromProduct = (product, vendor, session) => ({
   condition: product?.condition || "NUEVO",
 });
 
+const buildVendorCommerceForm = (vendor, session) => ({
+  vendorName: vendor?.name || session?.user?.name || "",
+  vendorCity: vendor?.city || "Antofagasta",
+  vendorAddress: vendor?.address || "",
+  vendorPhone: vendor?.phone || session?.user?.phone || "",
+  vendorEmail: vendor?.email || session?.user?.email || "",
+});
+
+const buildVendorAddressSuggestion = (vendor) => {
+  const latitude = toCoordinateNumber(vendor?.latitude);
+  const longitude = toCoordinateNumber(vendor?.longitude);
+
+  if (!vendor?.address || !isAntofagastaCoordinate({ latitude, longitude })) {
+    return null;
+  }
+
+  return {
+    id: `vendor:${vendor.id}`,
+    title: trimToLength(vendor.address.split(",")[0] || vendor.name, 70),
+    subtitle: trimToLength(vendor.sector || "Antofagasta, Chile", 95),
+    address: vendor.address,
+    latitude,
+    longitude,
+  };
+};
+
 const VendorProductsScreen = ({ session, onBack }) => {
   const [products, setProducts] = useState([]);
   const [vendor, setVendor] = useState(null);
@@ -2347,6 +3130,7 @@ const VendorProductsScreen = ({ session, onBack }) => {
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [savingCommerce, setSavingCommerce] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
@@ -2354,6 +3138,11 @@ const VendorProductsScreen = ({ session, onBack }) => {
   const [selectedProductImageDataUri, setSelectedProductImageDataUri] =
     useState("");
   const [form, setForm] = useState(() => buildEmptyVendorProductForm(session));
+  const [commerceForm, setCommerceForm] = useState(() =>
+    buildVendorCommerceForm(null, session),
+  );
+  const [commerceAddressSuggestion, setCommerceAddressSuggestion] =
+    useState(null);
 
   const isVendorUser = session?.user?.role === "VENDEDOR";
   const selectedCategory = categories.find(
@@ -2365,6 +3154,24 @@ const VendorProductsScreen = ({ session, onBack }) => {
       ...currentForm,
       [fieldName]: value,
     }));
+  };
+
+  const updateCommerceField = (fieldName, value) => {
+    setCommerceForm((currentForm) => ({
+      ...currentForm,
+      [fieldName]: value,
+    }));
+  };
+
+  const updateCommerceAddress = (value) => {
+    updateCommerceField("vendorAddress", value);
+
+    if (
+      commerceAddressSuggestion &&
+      commerceAddressSuggestion.address !== String(value || "").trim()
+    ) {
+      setCommerceAddressSuggestion(null);
+    }
   };
 
   const resetForm = () => {
@@ -2408,7 +3215,11 @@ const VendorProductsScreen = ({ session, onBack }) => {
         token: session?.accessToken,
       });
 
-      setVendor(data?.vendor || null);
+      const loadedVendor = data?.vendor || null;
+
+      setVendor(loadedVendor);
+      setCommerceForm(buildVendorCommerceForm(loadedVendor, session));
+      setCommerceAddressSuggestion(buildVendorAddressSuggestion(loadedVendor));
       setProducts(data?.products || []);
     } catch (error) {
       setErrorMessage(error.message || "No se pudieron cargar productos.");
@@ -2480,6 +3291,74 @@ const VendorProductsScreen = ({ session, onBack }) => {
       );
     } finally {
       setUpdatingVendorOrderId(null);
+    }
+  };
+
+  const saveCommerceProfile = async () => {
+    if (!session?.user?.id || !isVendorUser || savingCommerce) return;
+
+    const cleanName = commerceForm.vendorName.trim();
+    const cleanAddress = commerceForm.vendorAddress.trim();
+    const addressMatches =
+      commerceAddressSuggestion?.address === cleanAddress;
+
+    if (cleanName.length < 2) {
+      Alert.alert("Faltan datos", "Ingresa el nombre del comercio.");
+      return;
+    }
+
+    if (cleanAddress && cleanAddress.length < 8) {
+      Alert.alert(
+        "Direccion incompleta",
+        "Ingresa calle y numero del comercio.",
+      );
+      return;
+    }
+
+    setSavingCommerce(true);
+
+    try {
+      const pickupDestination = cleanAddress
+        ? await geocodeDeliveryAddress(
+            cleanAddress,
+            addressMatches ? commerceAddressSuggestion : null,
+          )
+        : buildDeliveryDestinationFallback();
+
+      const data = await callApi({
+        endpoint: "/vendor-products/profile",
+        method: "PATCH",
+        token: session?.accessToken,
+        body: {
+          userId: session.user.id,
+          vendorName: cleanName,
+          vendorCity: commerceForm.vendorCity.trim() || "Antofagasta",
+          vendorAddress: cleanAddress || null,
+          vendorPhone: commerceForm.vendorPhone.trim() || null,
+          vendorEmail: commerceForm.vendorEmail.trim() || null,
+          vendorLatitude: pickupDestination.destinationLatitude,
+          vendorLongitude: pickupDestination.destinationLongitude,
+          vendorSector: pickupDestination.destinationSector,
+        },
+      });
+
+      const savedVendor = data?.vendor || null;
+
+      setVendor(savedVendor);
+      setCommerceForm(buildVendorCommerceForm(savedVendor, session));
+      setCommerceAddressSuggestion(buildVendorAddressSuggestion(savedVendor));
+
+      Alert.alert(
+        "Comercio guardado",
+        "La direccion de retiro quedo lista para el repartidor.",
+      );
+    } catch (error) {
+      Alert.alert(
+        "No se pudo guardar",
+        error.message || "Revisa los datos del comercio e intenta nuevamente.",
+      );
+    } finally {
+      setSavingCommerce(false);
     }
   };
 
@@ -2611,8 +3490,16 @@ const VendorProductsScreen = ({ session, onBack }) => {
     try {
       const body = {
         userId: session.user.id,
-        vendorName: form.vendorName.trim() || null,
-        vendorCity: form.vendorCity.trim() || null,
+        vendorName:
+          commerceForm.vendorName.trim() ||
+          vendor?.name ||
+          form.vendorName.trim() ||
+          null,
+        vendorCity:
+          commerceForm.vendorCity.trim() ||
+          vendor?.city ||
+          form.vendorCity.trim() ||
+          null,
         name: form.name.trim(),
         categoryId: form.categoryId,
         price: priceValue,
@@ -2650,7 +3537,15 @@ const VendorProductsScreen = ({ session, onBack }) => {
 
           return [savedProduct, ...currentProducts];
         });
-        setVendor(savedProduct.vendor || vendor);
+        const savedProductVendor = savedProduct.vendor || vendor;
+
+        setVendor(savedProductVendor);
+        if (savedProductVendor) {
+          setCommerceForm(buildVendorCommerceForm(savedProductVendor, session));
+          setCommerceAddressSuggestion(
+            buildVendorAddressSuggestion(savedProductVendor),
+          );
+        }
       }
 
       Alert.alert(
@@ -2795,6 +3690,9 @@ const VendorProductsScreen = ({ session, onBack }) => {
           <Text style={styles.vendorSummaryMeta}>
             {products.length} productos registrados
           </Text>
+          <Text style={styles.vendorSummaryMeta}>
+            {vendor?.address || "Direccion de retiro pendiente"}
+          </Text>
         </View>
       </View>
 
@@ -2803,6 +3701,61 @@ const VendorProductsScreen = ({ session, onBack }) => {
           <Text style={styles.catalogErrorText}>{errorMessage}</Text>
         </View>
       ) : null}
+
+      <View style={styles.vendorFormCard}>
+        <Text style={styles.sectionTitle}>Datos del comercio</Text>
+
+        <TextField
+          label="Nombre del comercio *"
+          value={commerceForm.vendorName}
+          onChangeText={(value) => updateCommerceField("vendorName", value)}
+          placeholder="Nombre visible del comercio"
+        />
+
+        <AddressAutocompleteField
+          label="Direccion de retiro"
+          value={commerceForm.vendorAddress}
+          onChangeText={updateCommerceAddress}
+          selectedSuggestion={commerceAddressSuggestion}
+          onSelectSuggestion={setCommerceAddressSuggestion}
+          placeholder="Calle, numero o local"
+        />
+
+        <TextField
+          label="Ciudad"
+          value={commerceForm.vendorCity}
+          onChangeText={(value) => updateCommerceField("vendorCity", value)}
+          placeholder="Antofagasta"
+        />
+
+        <TextField
+          label="Telefono del comercio"
+          value={commerceForm.vendorPhone}
+          onChangeText={(value) => updateCommerceField("vendorPhone", value)}
+          placeholder="+569..."
+          keyboardType="phone-pad"
+        />
+
+        <TextField
+          label="Correo del comercio"
+          value={commerceForm.vendorEmail}
+          onChangeText={(value) => updateCommerceField("vendorEmail", value)}
+          placeholder="correo@dominio.com"
+          keyboardType="email-address"
+        />
+
+        <Pressable
+          style={[styles.primaryButton, savingCommerce && styles.buttonDisabled]}
+          disabled={savingCommerce}
+          onPress={saveCommerceProfile}
+        >
+          {savingCommerce ? (
+            <ActivityIndicator color="#0b1f29" />
+          ) : (
+            <Text style={styles.primaryButtonText}>Guardar comercio</Text>
+          )}
+        </Pressable>
+      </View>
 
       <Text style={styles.sectionTitle}>Pedidos del comercio</Text>
 
@@ -2906,20 +3859,6 @@ const VendorProductsScreen = ({ session, onBack }) => {
           <Text style={styles.sectionTitle}>
             {editingProduct ? "Editar producto" : "Nuevo producto"}
           </Text>
-
-          <TextField
-            label="Nombre del comercio"
-            value={form.vendorName}
-            onChangeText={(value) => updateFormField("vendorName", value)}
-            placeholder="Nombre visible del comercio"
-          />
-
-          <TextField
-            label="Ciudad del comercio"
-            value={form.vendorCity}
-            onChangeText={(value) => updateFormField("vendorCity", value)}
-            placeholder="Antofagasta"
-          />
 
           <TextField
             label="Nombre del producto *"
@@ -3159,12 +4098,16 @@ const CartScreen = ({
   onOrderConfirmed,
 }) => {
   const [deliveryAddress, setDeliveryAddress] = useState("");
+  const [selectedAddressSuggestion, setSelectedAddressSuggestion] =
+    useState(null);
   const [paymentMethod, setPaymentMethod] = useState("TARJETA");
   const [contactName, setContactName] = useState(session?.user?.name || "");
   const [contactPhone, setContactPhone] = useState(session?.user?.phone || "");
   const [contactEmail, setContactEmail] = useState(session?.user?.email || "");
   const [notes, setNotes] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const selectedAddressMatches =
+    selectedAddressSuggestion?.address === deliveryAddress.trim();
   const cartTotal = cartItems.reduce(
     (total, item) => total + item.priceAmount * item.quantity,
     0,
@@ -3176,6 +4119,17 @@ const CartScreen = ({
     deliveryAddress.trim().length >= 8 &&
     paymentMethod &&
     !confirming;
+
+  const updateDeliveryAddress = (value) => {
+    setDeliveryAddress(value);
+
+    if (
+      selectedAddressSuggestion &&
+      selectedAddressSuggestion.address !== String(value || "").trim()
+    ) {
+      setSelectedAddressSuggestion(null);
+    }
+  };
 
   const decreaseQuantity = (item) => {
     if (item.quantity > 1) {
@@ -3229,6 +4183,9 @@ const CartScreen = ({
     try {
       confirmedOrder = await onConfirmOrder({
         deliveryAddress: deliveryAddress.trim(),
+        addressSuggestion: selectedAddressMatches
+          ? selectedAddressSuggestion
+          : null,
         paymentMethod,
         contactName: contactName.trim(),
         contactPhone: contactPhone.trim(),
@@ -3237,6 +4194,7 @@ const CartScreen = ({
       });
 
       setDeliveryAddress("");
+      setSelectedAddressSuggestion(null);
       setNotes("");
     } catch (error) {
       Alert.alert(
@@ -3380,11 +4338,13 @@ const CartScreen = ({
       {cartItems.length > 0 ? (
         <View style={styles.checkoutBox}>
           <Text style={styles.sectionTitle}>Datos de entrega</Text>
-          <TextField
+          <AddressAutocompleteField
             label="Direccion de entrega *"
             value={deliveryAddress}
-            onChangeText={setDeliveryAddress}
-            placeholder="Calle, numero, comuna"
+            onChangeText={updateDeliveryAddress}
+            selectedSuggestion={selectedAddressSuggestion}
+            onSelectSuggestion={setSelectedAddressSuggestion}
+            placeholder="Calle, numero o lugar"
           />
 
           <Text style={styles.label}>Metodo de pago *</Text>
@@ -3737,13 +4697,25 @@ const getDeliveryOriginNames = (order) => [
 
 const getDeliveryOriginLabel = (order) => {
   const vendors = getDeliveryOriginNames(order);
-  if (vendors.length === 0) return "Comercio por confirmar";
+  const pickupVendorName =
+    order?.pickup?.vendorName || order?.liveTracking?.pickupVendorName;
+
+  if (vendors.length === 0) {
+    return pickupVendorName || "Comercio por confirmar";
+  }
+
   if (vendors.length === 1) return vendors[0];
   return "Varios comercios";
 };
 
 const getDeliveryShortAddress = (order) =>
   String(order?.deliveryAddress || "Direccion pendiente").split(",")[0];
+
+const getDeliveryPickupAddress = (order) =>
+  order?.pickup?.address || order?.liveTracking?.pickupAddress || "";
+
+const getDeliveryPickupShortAddress = (order) =>
+  String(getDeliveryPickupAddress(order) || "Retiro pendiente").split(",")[0];
 
 const getDeliveryTime = (dateValue) => {
   if (!dateValue) return "--:--";
@@ -3774,6 +4746,14 @@ const DeliveryAvailableCard = ({ order, onPress }) => (
         color="#d7a06b"
       />{" "}
       {getDeliveryOriginLabel(order)}
+    </Text>
+    <Text style={styles.deliveryAddressLine}>
+      <MaterialCommunityIcons
+        name="storefront-outline"
+        size={12}
+        color="#9fe3d8"
+      />{" "}
+      {getDeliveryPickupShortAddress(order)}
     </Text>
     <Text style={styles.deliveryAddressLine}>
       <MaterialCommunityIcons name="map-marker" size={12} color="#ff4f7a" />{" "}
@@ -3840,7 +4820,15 @@ const DeliveryDetailScreen = ({
         <Text style={styles.deliveryDetailPrimary}>
           {getDeliveryOriginLabel(order)}
         </Text>
-        <Text style={styles.deliveryDetailMuted}>Origen por coordinar</Text>
+        <Text style={styles.deliveryDetailMuted}>
+          {getDeliveryPickupAddress(order) || "Retiro pendiente"}
+        </Text>
+        {order.pickup?.phone ? (
+          <Text style={styles.deliveryDetailMuted}>
+            <MaterialCommunityIcons name="phone" size={12} color="#9fe3d8" />{" "}
+            {order.pickup.phone}
+          </Text>
+        ) : null}
       </DeliveryDetailSection>
 
       <DeliveryDetailSection title="Cliente">
@@ -3907,30 +4895,186 @@ const DeliveryDetailScreen = ({
 const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => {
   const driverLatitude = order.liveTracking?.latitude;
   const driverLongitude = order.liveTracking?.longitude;
-  const destinationLatitude = order.liveTracking?.destinationLatitude;
-  const destinationLongitude = order.liveTracking?.destinationLongitude;
+  const storedPickupLatitude =
+    typeof order.liveTracking?.pickupLatitude === "number"
+      ? order.liveTracking.pickupLatitude
+      : toCoordinateNumber(order.pickup?.latitude);
+  const storedPickupLongitude =
+    typeof order.liveTracking?.pickupLongitude === "number"
+      ? order.liveTracking.pickupLongitude
+      : toCoordinateNumber(order.pickup?.longitude);
+  const pickupAddress =
+    order.liveTracking?.pickupAddress || order.pickup?.address || "";
+  const pickupVendorName =
+    order.liveTracking?.pickupVendorName ||
+    order.pickup?.vendorName ||
+    "Comercio";
+  const storedDestinationLatitude = order.liveTracking?.destinationLatitude;
+  const storedDestinationLongitude = order.liveTracking?.destinationLongitude;
+  const [resolvedPickup, setResolvedPickup] = useState(null);
+  const [resolvedDestination, setResolvedDestination] = useState(null);
+  const [pickupLookupLoading, setPickupLookupLoading] = useState(false);
+  const [destinationLookupLoading, setDestinationLookupLoading] =
+    useState(false);
+  const pickupLatitude =
+    typeof resolvedPickup?.destinationLatitude === "number"
+      ? resolvedPickup.destinationLatitude
+      : storedPickupLatitude;
+  const pickupLongitude =
+    typeof resolvedPickup?.destinationLongitude === "number"
+      ? resolvedPickup.destinationLongitude
+      : storedPickupLongitude;
+  const destinationLatitude =
+    typeof storedDestinationLatitude === "number"
+      ? storedDestinationLatitude
+      : resolvedDestination?.destinationLatitude;
+  const destinationLongitude =
+    typeof storedDestinationLongitude === "number"
+      ? storedDestinationLongitude
+      : resolvedDestination?.destinationLongitude;
 
   const hasDriverLocation =
     typeof driverLatitude === "number" && typeof driverLongitude === "number";
+  const hasPickupLocation =
+    typeof pickupLatitude === "number" &&
+    typeof pickupLongitude === "number";
+
+  const hasStoredDestinationLocation =
+    typeof storedDestinationLatitude === "number" &&
+    typeof storedDestinationLongitude === "number";
 
   const hasDestinationLocation =
     typeof destinationLatitude === "number" &&
     typeof destinationLongitude === "number";
   const [streetRoute, setStreetRoute] = useState([]);
+  const routeStartLatitude = hasPickupLocation
+    ? pickupLatitude
+    : driverLatitude;
+  const routeStartLongitude = hasPickupLocation
+    ? pickupLongitude
+    : driverLongitude;
+  const hasRouteStartLocation =
+    typeof routeStartLatitude === "number" &&
+    typeof routeStartLongitude === "number";
+  const localDistanceKm =
+    hasRouteStartLocation && hasDestinationLocation
+      ? calculateRouteDistanceKm({
+          fromLatitude: routeStartLatitude,
+          fromLongitude: routeStartLongitude,
+          toLatitude: destinationLatitude,
+          toLongitude: destinationLongitude,
+        })
+      : null;
+  const routeDistanceText =
+    typeof localDistanceKm === "number"
+      ? `${localDistanceKm.toFixed(1)} km`
+      : order.liveTracking?.distanceText || null;
+  const routeEtaText =
+    typeof localDistanceKm === "number"
+      ? `${Math.max(3, Math.ceil(localDistanceKm * 4))} min - ${localDistanceKm.toFixed(1)} km`
+      : order.liveTracking?.etaText || null;
+
+  useEffect(() => {
+    let mounted = true;
+
+    setResolvedPickup(null);
+
+    if (!pickupAddress) {
+      setPickupLookupLoading(false);
+      return undefined;
+    }
+
+    const resolvePickup = async () => {
+      setPickupLookupLoading(true);
+
+      try {
+        const pickup = await geocodeDeliveryAddress(pickupAddress);
+
+        if (
+          mounted &&
+          typeof pickup.destinationLatitude === "number" &&
+          typeof pickup.destinationLongitude === "number"
+        ) {
+          setResolvedPickup(pickup);
+        }
+      } catch (_error) {
+        if (mounted) {
+          setResolvedPickup(null);
+        }
+      } finally {
+        if (mounted) {
+          setPickupLookupLoading(false);
+        }
+      }
+    };
+
+    resolvePickup();
+
+    return () => {
+      mounted = false;
+    };
+  }, [order.id, pickupAddress, storedPickupLatitude, storedPickupLongitude]);
+
+  useEffect(() => {
+    let mounted = true;
+
+    setResolvedDestination(null);
+
+    if (hasStoredDestinationLocation || !order.deliveryAddress) {
+      setDestinationLookupLoading(false);
+      return undefined;
+    }
+
+    const resolveDestination = async () => {
+      setDestinationLookupLoading(true);
+
+      try {
+        const destination = await geocodeDeliveryAddress(order.deliveryAddress);
+
+        if (
+          mounted &&
+          typeof destination.destinationLatitude === "number" &&
+          typeof destination.destinationLongitude === "number"
+        ) {
+          setResolvedDestination(destination);
+        }
+      } catch (_error) {
+        if (mounted) {
+          setResolvedDestination(null);
+        }
+      } finally {
+        if (mounted) {
+          setDestinationLookupLoading(false);
+        }
+      }
+    };
+
+    resolveDestination();
+
+    return () => {
+      mounted = false;
+    };
+  }, [
+    order.id,
+    order.deliveryAddress,
+    hasStoredDestinationLocation,
+    storedDestinationLatitude,
+    storedDestinationLongitude,
+  ]);
 
   useEffect(() => {
     let mounted = true;
 
     const loadRoute = async () => {
-      if (!hasDriverLocation || !hasDestinationLocation) {
+      if (!hasRouteStartLocation || !hasDestinationLocation) {
         setStreetRoute([]);
         return;
       }
 
       try {
         const route = await fetchStreetRoute({
-          driverLatitude,
-          driverLongitude,
+          driverLatitude: routeStartLatitude,
+          driverLongitude: routeStartLongitude,
           destinationLatitude,
           destinationLongitude,
         });
@@ -3951,31 +5095,36 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => {
       mounted = false;
     };
   }, [
-    driverLatitude,
-    driverLongitude,
+    routeStartLatitude,
+    routeStartLongitude,
     destinationLatitude,
     destinationLongitude,
-    hasDriverLocation,
+    hasRouteStartLocation,
     hasDestinationLocation,
   ]);
 
   const mapRegion =
-    hasDriverLocation && hasDestinationLocation
+    hasRouteStartLocation && hasDestinationLocation
       ? {
-          latitude: (driverLatitude + destinationLatitude) / 2,
-          longitude: (driverLongitude + destinationLongitude) / 2,
+          latitude: (routeStartLatitude + destinationLatitude) / 2,
+          longitude: (routeStartLongitude + destinationLongitude) / 2,
           latitudeDelta: Math.max(
-            Math.abs(driverLatitude - destinationLatitude) * 2.5,
+            Math.abs(routeStartLatitude - destinationLatitude) * 2.5,
             0.02,
           ),
           longitudeDelta: Math.max(
-            Math.abs(driverLongitude - destinationLongitude) * 2.5,
+            Math.abs(routeStartLongitude - destinationLongitude) * 2.5,
             0.02,
           ),
         }
       : {
-          latitude: driverLatitude || destinationLatitude || -23.650927,
-          longitude: driverLongitude || destinationLongitude || -70.397502,
+          latitude:
+            routeStartLatitude || driverLatitude || destinationLatitude || -23.650927,
+          longitude:
+            routeStartLongitude ||
+            driverLongitude ||
+            destinationLongitude ||
+            -70.397502,
           latitudeDelta: 0.04,
           longitudeDelta: 0.04,
         };
@@ -4010,6 +5159,17 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => {
             />
           ) : null}
 
+          {hasPickupLocation ? (
+            <Marker
+              coordinate={{
+                latitude: pickupLatitude,
+                longitude: pickupLongitude,
+              }}
+              title={pickupVendorName}
+              description={pickupAddress || "Punto de retiro"}
+            />
+          ) : null}
+
           {hasDestinationLocation ? (
             <Marker
               coordinate={{
@@ -4018,20 +5178,22 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => {
               }}
               title="Destino"
               description={
-                order.liveTracking?.destinationSector || order.deliveryAddress
+                order.liveTracking?.destinationSector ||
+                resolvedDestination?.destinationSector ||
+                order.deliveryAddress
               }
             />
           ) : null}
 
-          {hasDriverLocation && hasDestinationLocation ? (
+          {hasRouteStartLocation && hasDestinationLocation ? (
             <Polyline
               coordinates={
                 streetRoute.length > 0
                   ? streetRoute
                   : [
                       {
-                        latitude: driverLatitude,
-                        longitude: driverLongitude,
+                        latitude: routeStartLatitude,
+                        longitude: routeStartLongitude,
                       },
                       {
                         latitude: destinationLatitude,
@@ -4047,37 +5209,50 @@ const DeliveryRouteVisualScreen = ({ order, onBack, onConfirm }) => {
 
         <View style={styles.deliveryRouteEta}>
           <Text style={styles.deliveryRouteEtaText}>
-            {order.liveTracking?.etaText ||
-              order.liveTracking?.distanceText ||
-              "Ruta en seguimiento"}
+            {routeEtaText ||
+              (pickupLookupLoading
+                ? "Buscando retiro..."
+                : destinationLookupLoading
+                ? "Buscando destino..."
+                : "Ruta en seguimiento")}
           </Text>
         </View>
       </View>
 
       <View style={styles.deliveryRouteInfo}>
-        <View>
-          <Text style={styles.deliveryRouteLabel}>Destino:</Text>
-          <Text style={styles.deliveryRouteLabel}>Cliente:</Text>
-          <Text style={styles.deliveryRouteLabel}>Distancia:</Text>
-          <Text style={styles.deliveryRouteLabel}>Ubicacion GPS:</Text>
+        <View style={styles.deliveryRouteInfoRow}>
+          <Text style={styles.deliveryRouteLabel}>Retiro:</Text>
+          <Text style={styles.deliveryRouteValue}>
+            {pickupAddress || pickupVendorName}
+          </Text>
         </View>
 
-        <View style={styles.deliveryRouteValues}>
+        <View style={styles.deliveryRouteInfoRow}>
+          <Text style={styles.deliveryRouteLabel}>Destino:</Text>
           <Text style={styles.deliveryRouteValue}>
             {getDeliveryShortAddress(order)}
           </Text>
+        </View>
 
+        <View style={styles.deliveryRouteInfoRow}>
+          <Text style={styles.deliveryRouteLabel}>Cliente:</Text>
           <Text style={styles.deliveryRouteValue}>
             {order.contact?.name || order.customer?.name || "Cliente"}
           </Text>
+        </View>
 
+        <View style={styles.deliveryRouteInfoRow}>
+          <Text style={styles.deliveryRouteLabel}>Distancia:</Text>
           <Text style={styles.deliveryRouteValue}>
-            {order.liveTracking?.distanceText ||
-              (typeof order.liveTracking?.distanceKm === "number"
-                ? `${order.liveTracking.distanceKm.toFixed(1)} km`
+            {routeDistanceText ||
+              (pickupLookupLoading || destinationLookupLoading
+                ? "Buscando..."
                 : "Calculando...")}
           </Text>
+        </View>
 
+        <View style={styles.deliveryRouteInfoRow}>
+          <Text style={styles.deliveryRouteLabel}>Ubicacion GPS:</Text>
           <Text style={styles.deliveryRouteValue}>
             {hasDriverLocation
               ? `${driverLatitude.toFixed(6)}, ${driverLongitude.toFixed(6)}`
@@ -4658,7 +5833,10 @@ const DeliveryDashboardScreen = ({ session, onLogout }) => {
               {activeOrder.orderNumber}
             </Text>
             <Text style={styles.deliveryAddressLine}>
-              {getDeliveryShortAddress(activeOrder)}
+              Retiro: {getDeliveryPickupShortAddress(activeOrder)}
+            </Text>
+            <Text style={styles.deliveryAddressLine}>
+              Destino: {getDeliveryShortAddress(activeOrder)}
             </Text>
             <Text style={styles.deliveryCardStrong}>Ver ruta visual</Text>
           </Pressable>
@@ -5076,6 +6254,11 @@ const OrderDetailScreen = ({ session, orderId, onBack }) => {
           <View style={styles.orderCard}>
             <Text style={styles.orderNumber}>{order.orderNumber}</Text>
             <Text style={styles.orderMeta}>Estado: {order.statusLabel}</Text>
+            {order.pickup?.address ? (
+              <Text style={styles.orderMeta}>
+                Retiro: {order.pickup.address}
+              </Text>
+            ) : null}
             <Text style={styles.orderMeta}>
               Direccion: {order.deliveryAddress}
             </Text>
@@ -6001,6 +7184,7 @@ export default function App() {
   const [lastConfirmedOrder, setLastConfirmedOrder] = useState(null);
 
   const cartCount = useMemo(() => getCartItemCount(cartItems), [cartItems]);
+  const isVendorUser = session?.user?.role === "VENDEDOR";
 
   const loadFavorites = async () => {
     if (!session?.user?.id) return;
@@ -6124,6 +7308,14 @@ export default function App() {
   };
 
   const openCart = (returnScreen = "dashboard") => {
+    if (isVendorUser) {
+      Alert.alert(
+        "Cuenta vendedor",
+        "El carrito esta disponible solo para cuentas cliente.",
+      );
+      return;
+    }
+
     setCartReturnScreen(returnScreen);
     setScreen("cart");
   };
@@ -6144,6 +7336,14 @@ export default function App() {
     cartItems.find((item) => item.id === productId)?.quantity || 0;
 
   const addProductToCart = (product) => {
+    if (isVendorUser) {
+      Alert.alert(
+        "Cuenta vendedor",
+        "Para comprar debes iniciar sesion con una cuenta cliente.",
+      );
+      return;
+    }
+
     const normalizedProduct = normalizeCartProduct(product);
     const availableStock = Math.max(0, normalizedProduct.stock);
 
@@ -6244,12 +7444,20 @@ export default function App() {
 
   const confirmCartOrder = async ({
     deliveryAddress,
+    addressSuggestion,
     paymentMethod,
     contactName,
     contactPhone,
     contactEmail,
     notes,
   }) => {
+    if (isVendorUser) {
+      throw createAppError(
+        "Para comprar debes iniciar sesion con una cuenta cliente.",
+        "CUSTOMER_ROLE_REQUIRED",
+      );
+    }
+
     if (!session?.user?.id) {
       throw createAppError(
         "Debes iniciar sesion para confirmar.",
@@ -6257,7 +7465,10 @@ export default function App() {
       );
     }
 
-    const destination = await geocodeDeliveryAddress(deliveryAddress);
+    const destination = await geocodeDeliveryAddress(
+      deliveryAddress,
+      addressSuggestion,
+    );
 
     const data = await callApi({
       endpoint: "/orders",
@@ -6426,12 +7637,12 @@ export default function App() {
           session={session}
           onBack={goDashboard}
           onOpenProduct={openCatalogProduct}
-          onAddToCart={addProductToCart}
+          onAddToCart={isVendorUser ? null : addProductToCart}
           onToggleFavorite={toggleFavorite}
           favoriteProductIds={favoriteProductIds}
           getCartQuantity={getCartQuantity}
-          cartCount={cartCount}
-          onOpenCart={() => openCart("catalog")}
+          cartCount={isVendorUser ? 0 : cartCount}
+          onOpenCart={isVendorUser ? null : () => openCart("catalog")}
         />
       ) : null}
 
@@ -6441,10 +7652,10 @@ export default function App() {
           productId={selectedProductId}
           onBack={goCatalog}
           onOpenProduct={openCatalogProduct}
-          onAddToCart={addProductToCart}
+          onAddToCart={isVendorUser ? null : addProductToCart}
           getCartQuantity={getCartQuantity}
-          cartCount={cartCount}
-          onOpenCart={() => openCart("catalogDetail")}
+          cartCount={isVendorUser ? 0 : cartCount}
+          onOpenCart={isVendorUser ? null : () => openCart("catalogDetail")}
         />
       ) : null}
 
@@ -6453,7 +7664,7 @@ export default function App() {
           favorites={favoriteItems}
           onBack={goDashboard}
           onOpenProduct={openCatalogProduct}
-          onAddToCart={addProductToCart}
+          onAddToCart={isVendorUser ? null : addProductToCart}
           onToggleFavorite={toggleFavorite}
           getCartQuantity={getCartQuantity}
         />
@@ -6855,11 +8066,65 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     overflow: "hidden",
   },
+  addressInputResolved: {
+    borderColor: "#20b2aa",
+  },
+  addressInputWithSuggestions: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+  },
+  addressInputIcon: {
+    marginLeft: 12,
+  },
+  addressInputStatus: {
+    width: 42,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   inputControl: {
     flex: 1,
     color: "#f9fbfd",
     paddingHorizontal: 12,
     paddingVertical: 11,
+  },
+  addressSuggestionsBox: {
+    borderWidth: 1,
+    borderColor: "#2f556a",
+    borderTopWidth: 0,
+    backgroundColor: "#0f2635",
+    borderBottomLeftRadius: 12,
+    borderBottomRightRadius: 12,
+    overflow: "hidden",
+  },
+  addressSuggestionRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: "#1f4256",
+  },
+  addressSuggestionContent: {
+    flex: 1,
+  },
+  addressSuggestionTitle: {
+    color: "#f6fbff",
+    fontSize: 14,
+    fontWeight: "900",
+  },
+  addressSuggestionSubtitle: {
+    color: "#9cc0d4",
+    fontSize: 12,
+    fontWeight: "700",
+    marginTop: 3,
+    lineHeight: 16,
+  },
+  addressLookupMessage: {
+    color: "#ffd38a",
+    fontSize: 12,
+    fontWeight: "800",
+    marginTop: 7,
   },
   textAreaControl: {
     borderWidth: 1,
@@ -8163,26 +9428,28 @@ const styles = StyleSheet.create({
     backgroundColor: "#0b4254",
     borderRadius: 8,
     padding: 12,
+    gap: 7,
+    marginBottom: 20,
+  },
+  deliveryRouteInfoRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: 12,
-    marginBottom: 20,
+    alignItems: "flex-start",
+    gap: 10,
   },
   deliveryRouteLabel: {
     color: "#bcefff",
     fontSize: 12,
     fontWeight: "700",
-    lineHeight: 21,
-  },
-  deliveryRouteValues: {
-    flex: 1,
-    alignItems: "flex-end",
+    lineHeight: 18,
+    minWidth: 78,
   },
   deliveryRouteValue: {
+    flex: 1,
     color: "#00f0ff",
     fontSize: 12,
     fontWeight: "900",
-    lineHeight: 21,
+    lineHeight: 18,
     textAlign: "right",
   },
   deliveryConfirmHero: {

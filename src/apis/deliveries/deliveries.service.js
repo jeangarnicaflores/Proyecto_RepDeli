@@ -115,16 +115,28 @@ const toDeliveryOrder = (order) => {
   const hasDriverLocation =
     typeof order.driverLatitude === "number" &&
     typeof order.driverLongitude === "number";
+  const hasPickupLocation =
+    typeof order.pickupLatitude === "number" &&
+    typeof order.pickupLongitude === "number";
 
   const hasDestinationLocation =
     typeof order.destinationLatitude === "number" &&
     typeof order.destinationLongitude === "number";
+  const routeOriginLatitude = hasPickupLocation
+    ? order.pickupLatitude
+    : order.driverLatitude;
+  const routeOriginLongitude = hasPickupLocation
+    ? order.pickupLongitude
+    : order.driverLongitude;
+  const hasRouteOriginLocation =
+    typeof routeOriginLatitude === "number" &&
+    typeof routeOriginLongitude === "number";
 
   const distanceKm =
-    hasDriverLocation && hasDestinationLocation
+    hasRouteOriginLocation && hasDestinationLocation
       ? calculateDistanceKm({
-          fromLatitude: order.driverLatitude,
-          fromLongitude: order.driverLongitude,
+          fromLatitude: routeOriginLatitude,
+          fromLongitude: routeOriginLongitude,
           toLatitude: order.destinationLatitude,
           toLongitude: order.destinationLongitude,
         })
@@ -136,6 +148,15 @@ const toDeliveryOrder = (order) => {
     status: order.status,
     statusLabel: getOrderStatusLabel(order.status),
     deliveryAddress: order.deliveryAddress,
+    pickup: {
+      vendorName: order.pickupVendorName,
+      address: order.pickupAddress,
+      latitude: order.pickupLatitude,
+      longitude: order.pickupLongitude,
+      sector: order.pickupSector,
+      phone: order.pickupPhone,
+      email: order.pickupEmail,
+    },
     paymentMethod: order.paymentMethod,
     paymentMethodLabel:
       PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod,
@@ -174,6 +195,11 @@ const toDeliveryOrder = (order) => {
       destinationLatitude: order.destinationLatitude,
       destinationLongitude: order.destinationLongitude,
       destinationSector: order.destinationSector,
+      pickupLatitude: order.pickupLatitude,
+      pickupLongitude: order.pickupLongitude,
+      pickupSector: order.pickupSector,
+      pickupAddress: order.pickupAddress,
+      pickupVendorName: order.pickupVendorName,
       distanceKm,
       distanceText:
         typeof distanceKm === "number" ? `${distanceKm.toFixed(1)} km` : null,

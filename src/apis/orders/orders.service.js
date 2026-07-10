@@ -261,6 +261,11 @@ const buildLiveTracking = (order) => {
     destinationLatitude: order.destinationLatitude,
     destinationLongitude: order.destinationLongitude,
     destinationSector: order.destinationSector,
+    pickupLatitude: order.pickupLatitude,
+    pickupLongitude: order.pickupLongitude,
+    pickupSector: order.pickupSector,
+    pickupAddress: order.pickupAddress,
+    pickupVendorName: order.pickupVendorName,
     distanceKm,
     distanceText:
       typeof distanceKm === "number" ? `${distanceKm.toFixed(1)} km` : null,
@@ -356,12 +361,23 @@ const toOrderItem = (item) => ({
   },
 });
 
+const buildOrderPickup = (order) => ({
+  vendorName: order.pickupVendorName,
+  address: order.pickupAddress,
+  latitude: order.pickupLatitude,
+  longitude: order.pickupLongitude,
+  sector: order.pickupSector,
+  phone: order.pickupPhone,
+  email: order.pickupEmail,
+});
+
 const toOrderSummary = (order) => ({
   id: order.id,
   orderNumber: order.orderNumber,
   status: normalizeOrderStatus(order.status),
   statusLabel: getOrderStatusLabel(order.status),
   deliveryAddress: order.deliveryAddress,
+  pickup: buildOrderPickup(order),
   paymentMethod: order.paymentMethod,
   paymentMethodLabel:
     PAYMENT_METHOD_LABELS[order.paymentMethod] || order.paymentMethod,
@@ -541,6 +557,7 @@ export const createOrder = async ({
         email: true,
         pendingEmail: true,
         phone: true,
+        role: true,
         accountStatus: true,
       },
     });
@@ -554,6 +571,14 @@ export const createOrder = async ({
         403,
         "Tu cuenta esta suspendida y no puede confirmar pedidos.",
         "ACCOUNT_SUSPENDED",
+      );
+    }
+
+    if (user.role !== "CLIENTE") {
+      throw new HttpError(
+        403,
+        "Para comprar debes iniciar sesion con una cuenta cliente.",
+        "CUSTOMER_ROLE_REQUIRED",
       );
     }
 
@@ -609,6 +634,10 @@ export const createOrder = async ({
         currency: productCurrency,
       };
     });
+    const primaryPickupProduct = items
+      .map((item) => productsById.get(item.productId))
+      .find((product) => product?.vendor);
+    const pickupVendor = primaryPickupProduct?.vendor || null;
 
     for (const item of items) {
       const result = await tx.product.updateMany({
@@ -645,6 +674,13 @@ export const createOrder = async ({
         userId,
         status: "RECIBIDO",
         deliveryAddress,
+        pickupVendorName: pickupVendor?.name || null,
+        pickupAddress: pickupVendor?.address || null,
+        pickupLatitude: pickupVendor?.latitude ?? null,
+        pickupLongitude: pickupVendor?.longitude ?? null,
+        pickupSector: pickupVendor?.sector || pickupVendor?.city || null,
+        pickupPhone: pickupVendor?.phone || null,
+        pickupEmail: pickupVendor?.email || null,
         destinationLatitude,
         destinationLongitude,
         destinationSector: destinationSector || deliveryAddress,
@@ -921,6 +957,12 @@ export const listVendorOrders = async ({ userId }) => {
       name: user.vendorProfile.name,
       slug: user.vendorProfile.slug,
       city: user.vendorProfile.city,
+      address: user.vendorProfile.address,
+      phone: user.vendorProfile.phone,
+      email: user.vendorProfile.email,
+      latitude: user.vendorProfile.latitude,
+      longitude: user.vendorProfile.longitude,
+      sector: user.vendorProfile.sector,
       isActive: user.vendorProfile.isActive,
     },
     orders: orders.map(toOrderSummary),

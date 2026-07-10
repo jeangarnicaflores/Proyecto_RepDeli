@@ -3,6 +3,9 @@ import HttpError from "../../utils/http-error.js";
 const IMAGE_URL_MAX_LENGTH = 1000;
 const OPTIONAL_TEXT_MAX_LENGTH = 120;
 
+const hasOwn = (source, fieldName) =>
+  Object.prototype.hasOwnProperty.call(source || {}, fieldName);
+
 const asOptionalText = (value) => {
   if (typeof value !== "string") return null;
   const clean = value.trim();
@@ -58,6 +61,24 @@ const asInteger = ({ value, fieldName, errorCode, min, max }) => {
   return numeric;
 };
 
+const asOptionalCoordinate = ({ value, fieldName, errorCode, min, max }) => {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  const numeric = Number(value);
+
+  if (!Number.isFinite(numeric) || numeric < min || numeric > max) {
+    throw new HttpError(
+      400,
+      `${fieldName} debe ser un numero valido dentro del rango permitido.`,
+      errorCode,
+    );
+  }
+
+  return numeric;
+};
+
 const asBoolean = (value, fieldName, errorCode) => {
   if (typeof value === "boolean") return value;
 
@@ -76,6 +97,22 @@ const requireUserId = (source) =>
     "el identificador del vendedor",
     "USER_ID_REQUIRED",
   );
+
+const normalizeOptionalEmail = (value) => {
+  const clean = asOptionalText(value);
+
+  if (!clean) return null;
+
+  if (clean.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    throw new HttpError(
+      400,
+      "El correo del comercio no tiene un formato valido.",
+      "INVALID_VENDOR_EMAIL",
+    );
+  }
+
+  return clean.toLowerCase();
+};
 
 const validateOptionalProductFields = (body) => ({
   brand: asBoundedText({
@@ -110,6 +147,61 @@ export const validateVendorProductCategoriesQuery = (query) => ({
 
 export const validateVendorProductsListQuery = (query) => ({
   userId: requireUserId(query),
+});
+
+export const validateUpdateVendorProfilePayload = (body) => ({
+  userId: requireUserId(body),
+  vendorName: asBoundedText({
+    value: body?.vendorName,
+    fieldName: "El nombre del comercio",
+    errorCode: "INVALID_VENDOR_NAME",
+    min: 2,
+    max: 80,
+    required: true,
+  }),
+  vendorCity: asBoundedText({
+    value: body?.vendorCity,
+    fieldName: "La ciudad del comercio",
+    errorCode: "INVALID_VENDOR_CITY",
+    min: 2,
+    max: 80,
+  }),
+  vendorAddress: asBoundedText({
+    value: body?.vendorAddress,
+    fieldName: "La direccion del comercio",
+    errorCode: "INVALID_VENDOR_ADDRESS",
+    min: 8,
+    max: 180,
+  }),
+  vendorPhone: asBoundedText({
+    value: body?.vendorPhone,
+    fieldName: "El telefono del comercio",
+    errorCode: "INVALID_VENDOR_PHONE",
+    min: 8,
+    max: 20,
+  }),
+  vendorEmail: normalizeOptionalEmail(body?.vendorEmail),
+  vendorLatitude: asOptionalCoordinate({
+    value: body?.vendorLatitude,
+    fieldName: "La latitud del comercio",
+    errorCode: "INVALID_VENDOR_LATITUDE",
+    min: -90,
+    max: 90,
+  }),
+  vendorLongitude: asOptionalCoordinate({
+    value: body?.vendorLongitude,
+    fieldName: "La longitud del comercio",
+    errorCode: "INVALID_VENDOR_LONGITUDE",
+    min: -180,
+    max: 180,
+  }),
+  vendorSector: asBoundedText({
+    value: body?.vendorSector,
+    fieldName: "El sector del comercio",
+    errorCode: "INVALID_VENDOR_SECTOR",
+    min: 2,
+    max: 120,
+  }),
 });
 
 export const validateCreateVendorProductPayload = (body) => ({
@@ -188,7 +280,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
     userId: requireUserId(body),
   };
 
-  if (Object.prototype.hasOwnProperty.call(body || {}, "name")) {
+  if (hasOwn(body, "name")) {
     payload.name = asBoundedText({
       value: body?.name,
       fieldName: "El nombre del producto",
@@ -199,7 +291,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(body || {}, "categoryId")) {
+  if (hasOwn(body, "categoryId")) {
     payload.categoryId = asRequiredText(
       body?.categoryId,
       "la categoria",
@@ -207,7 +299,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
     );
   }
 
-  if (Object.prototype.hasOwnProperty.call(body || {}, "price")) {
+  if (hasOwn(body, "price")) {
     payload.price = asInteger({
       value: body?.price,
       fieldName: "El precio",
@@ -217,7 +309,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(body || {}, "description")) {
+  if (hasOwn(body, "description")) {
     payload.description = asBoundedText({
       value: body?.description,
       fieldName: "La descripcion",
@@ -228,7 +320,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(body || {}, "stock")) {
+  if (hasOwn(body, "stock")) {
     payload.stock = asInteger({
       value: body?.stock,
       fieldName: "El stock",
@@ -238,7 +330,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
     });
   }
 
-  if (Object.prototype.hasOwnProperty.call(body || {}, "imageUrl")) {
+  if (hasOwn(body, "imageUrl")) {
     payload.imageUrl = asBoundedText({
       value: body?.imageUrl,
       fieldName: "La imagen",
@@ -250,7 +342,7 @@ export const validateUpdateVendorProductPayload = ({ params, body }) => {
   }
 
   for (const fieldName of ["brand", "location", "productType", "condition"]) {
-    if (Object.prototype.hasOwnProperty.call(body || {}, fieldName)) {
+    if (hasOwn(body, fieldName)) {
       payload[fieldName] = validateOptionalProductFields(body)[fieldName];
     }
   }
